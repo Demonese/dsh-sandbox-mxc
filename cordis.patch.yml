@@ -1,0 +1,12 @@
+# This bundle is Windows-only (dsh.bundle.platforms: ["win32"]). On Windows,
+# disable the shipped local sandbox provider — which selects the windows-acl
+# runner — and provide ctx.sandbox from this custom implementation instead.
+#
+# Keep the stock `sandbox` row disabled: two active providers would compete for
+# the same `sandbox` service.
+- id: sandbox
+  disabled: true
+
+- insert:
+    - id: sandbox-mxc
+      name: '@local/dsh-sandbox-mxc'

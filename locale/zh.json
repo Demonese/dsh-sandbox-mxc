@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "MXC 沙箱",
+    "description": "用于将 DSH 内置的 Windows ACL 进程沙箱替换为自定义 Microsoft Execution Containers（MXC）实现的插件骨架。当前尚未实现：受限命令会以 SANDBOX_UNAVAILABLE 安全拒绝。"
+  }
+}

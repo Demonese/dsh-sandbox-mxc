@@ -1,0 +1,10 @@
+# Normalize every text file to LF in the repository and in working trees.
+* text=auto eol=lf
+
+# Binary assets are stored without EOL conversion.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.ico binary
+*.tgz binary

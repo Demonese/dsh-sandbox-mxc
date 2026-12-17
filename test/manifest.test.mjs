@@ -1,0 +1,110 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { basename, extname, join, relative } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import test from 'node:test'
+
+const root = fileURLToPath(new URL('..', import.meta.url))
+const readJson = path => JSON.parse(readFileSync(join(root, path), 'utf8'))
+const pkg = readJson('package.json')
+
+/** List repository files without descending into generated or VCS directories. */
+function listFiles(dir, files = []) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (entry.name === '.git' || entry.name === 'node_modules') continue
+      listFiles(join(dir, entry.name), files)
+    } else if (entry.isFile()) {
+      files.push(join(dir, entry.name))
+    }
+  }
+  return files
+}
+
+const files = listFiles(root)
+const textExtensions = new Set(['.editorconfig', '.gitattributes', '.gitignore', '.js', '.json', '.md', '.mjs', '.svg', '.yaml', '.yml'])
+const textFiles = files.filter(file => textExtensions.has(extname(file)) || ['.gitattributes', '.gitignore', '.editorconfig'].includes(basename(file)))
+
+test('manifest declares the expected DSH bundle, platform, and engine requirements', () => {
+  assert.equal(pkg.name, '@local/dsh-sandbox-mxc')
+  assert.equal(pkg.type, 'module')
+  assert.deepEqual(pkg.engines, {
+    node: '^24.22.3 || >=26.13.1',
+    dsh: '>=0.3.0-rc.1',
+  })
+  assert.deepEqual(pkg.dsh.bundle, {
+    platforms: ['win32'],
+    patch: './cordis.patch.yml',
+  })
+  assert.equal(pkg.peerDependencies['@deepseek-ai/dsh-sandbox'], '>=0.3.0-rc.1')
+  assert.equal(pkg.devDependencies['@deepseek-ai/dsh-sandbox'], '>=0.3.0-rc.1')
+  assert.deepEqual(pkg.exports, {
+    '.': './index.js',
+    './runner': './runner.js',
+    './locale/*.json': './locale/*.json',
+    './icon': './icon.svg',
+    './package.json': './package.json',
+  })
+})
+
+test('the bundle patch disables the stock sandbox row and inserts the MXC provider', () => {
+  const patch = readFileSync(join(root, 'cordis.patch.yml'), 'utf8')
+  assert.match(patch, /- id: sandbox\n\s+disabled: true/)
+  assert.match(patch, /- id: sandbox-mxc\n\s+name: '@local\/dsh-sandbox-mxc'/)
+  assert.equal(patch.includes('@deepseek-ai/dsh-sandbox-local'), false, 'the patch must not re-declare the stock provider row')
+})
+
+test('runtime, metadata, and documentation files are present and listed for packaging', () => {
+  for (const path of [
+    'index.js',
+    'runner.js',
+    'src/provider.js',
+    'src/contract.js',
+    'cordis.patch.yml',
+    'locale/en.json',
+    'locale/zh.json',
+    'icon.svg',
+    'README.md',
+    'docs/ARCHITECTURE.md',
+  ]) {
+    assert.equal(existsSync(join(root, path)), true, `${path} must exist`)
+  }
+  for (const entry of ['index.js', 'runner.js', 'src', 'cordis.patch.yml', 'locale/*.json', 'icon.svg', 'docs', 'README.md']) {
+    assert.ok(pkg.files.includes(entry), `package.json files must include ${entry}`)
+  }
+  const icon = statSync(join(root, 'icon.svg'))
+  assert.ok(icon.size > 0 && icon.size < 256 * 1024, 'icon must be a nonempty image under 256 KiB')
+  const svg = readFileSync(join(root, 'icon.svg'), 'utf8')
+  assert.match(svg, /^<svg\b/)
+  assert.match(svg, /viewBox="0 0 36 36"/)
+  assert.equal(/<script\b|<text\b|foreignObject/i.test(svg), false, 'icon must be self-contained geometry')
+})
+
+test('locale metadata is complete for both shipped languages', () => {
+  for (const locale of ['en', 'zh']) {
+    const { meta } = readJson(`locale/${locale}.json`)
+    assert.equal(typeof meta.title, 'string')
+    assert.ok(meta.title.length > 0)
+    assert.equal(typeof meta.description, 'string')
+    assert.match(meta.description, /MXC/)
+    assert.match(meta.description, /SANDBOX_UNAVAILABLE/)
+    assert.equal(meta.detail, undefined, 'the skeleton uses the README fallback, not a feature-image detail document')
+  }
+})
+
+test('.gitattributes enforces LF for text files', () => {
+  const attributes = readFileSync(join(root, '.gitattributes'), 'utf8')
+  assert.match(attributes, /^\* text=auto eol=lf$/m)
+})
+
+test('all repository text files use LF and all JavaScript files parse', () => {
+  for (const file of textFiles) {
+    const content = readFileSync(file, 'utf8')
+    assert.equal(content.includes('\r'), false, `${relative(root, file)} must use LF line endings`)
+  }
+  for (const file of files.filter(path => /\.m?js$/.test(path))) {
+    const result = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' })
+    assert.equal(result.status, 0, `${relative(root, file)} failed syntax check:\n${result.stderr}`)
+  }
+})

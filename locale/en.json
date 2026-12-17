@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "MXC sandbox",
+    "description": "Scaffold for replacing DSH's built-in Windows ACL process sandbox with a custom Microsoft Execution Containers (MXC) provider. Not implemented yet: confined commands fail closed with SANDBOX_UNAVAILABLE."
+  }
+}
