@@ -1,5 +1,7 @@
 # 架构与实现计划
 
+> **状态：** 已完成 `@microsoft/mxc-sdk@1.2.0` 安装与 MXC 接入调研/设计；**provider 与 runner 尚未实现**，当前仍 fail closed。调研证据、完整映射与待确认决策见 [MXC 接入调研与模式映射](MXC-INTEGRATION.md)。
+
 ## 1. 目标与边界
 
 用自定义 `ctx.sandbox` 提供方替换 DSH 在 Windows 上的内置 `windows-acl` 实现。范围只覆盖 sandbox seam；`sandbox-policy`、`pwsh-sandbox`、`fs-sandbox` 等消费者保持原样。
@@ -7,7 +9,8 @@
 - 包：`@local/dsh-sandbox-mxc`
 - bundle：`cordis.patch.yml`，仅 `win32`
 - 目标运行时：DSH `>=0.3.0-rc.1`，Node `^24.22.3 || >=26.13.1`
-- 计划后端：Microsoft Execution Containers（MXC），`@microsoft/mxc-sdk` v1（尚未引入）
+- 目标后端：Microsoft Execution Containers（MXC），`@microsoft/mxc-sdk@1.2.0`（已安装并精确锁定）
+- 硬性范围：仅 BaseContainer（T1）；不支持 T2/T3（AppContainer BFS / DACL）；不支持 ProcessContainer 之外的 backend；不降级、不回退
 
 ## 2. 组合与替换
 
@@ -58,62 +61,71 @@ DSH base 中的相关行：
 2. 明确返回 `undefined`（当前选择：报告缺失，但不虚构内置 runner）；
 3. 不推荐映射为 `windows-acl` 或其他内置 runner。
 
-## 4. 计划的 MXC 适配结构
+## 4. MXC 适配结构与已核对事实
 
-计划分两层：
+分两层：
 
 - **Provider（宿主进程）**：校验、规范化策略，构建 runner argv，并返回 DSH 需要的执行事实。
-- **Runner（子进程，`node runner.js`）**：解析策略参数，用 MXC SDK 启动工作负载（计划继承 stdio），转发退出码与终止信号。
+- **Runner（子进程，`node runner.js`）**：解析策略参数，用 MXC SDK 启动工作负载（继承 stdio），转发退出码与终止信号。
 
 为什么需要 runner 子进程：DSH seam 只允许 provider 返回 argv 前缀，实际 spawn 由消费者（例如 `pwsh-sandbox`）完成；MXC SDK 的 `spawnWithExtendedOptions` 支持继承 stdio，适合封装在 runner 内。MXC 的 `ContainerRequest.command` 是命令行字符串而非 argv，runner 需要实现可靠的 Windows 参数引用；这是实现阶段必须验证的安全点。
 
-未来 runner argv 草案（未定稿）：
+runner argv 草案（待实现时定稿）：
 
 ```text
-[node, runner.js,
- '--mode', <read-only|workspace-write>,
- '--workspace', <dir>,
- ['--extra-write', <dir>...],
+[process.execPath, runner.js,
+ '--policy', <base64url(JSON 策略)>,
  '--', <caller argv...>]
 ```
 
-计划使用的 MXC SDK v1 入口（基于 1.2.0 的公开文档与类型核对，尚未接入或实机验证）：
+策略载荷包含 mode、workspaceRoot、additionalWritableRoots、读取范围配置、网络/denied 配置等；runner 补充 cwd、环境并执行请求级 probe。`runner.js` 当前仍不解析参数，上述接口尚未实现。
 
-- `getPlatformSupport()` / `probe(request)`：可用性与请求兼容性检查；
-- `spawnWithExtendedOptions(request, { stdio: 'inherit' })`：执行并等待，适合透传 DSH 的交互/流式输出；
-- `@microsoft/mxc-sdk/v1` 的 `policy.filesystem` helpers（如 `getAvailableToolsPolicy`、`getUserProfilePolicy`、`getTemporaryFilesPolicy`）：构造只读/可写路径片段。
+已在本机（Windows 11 26H2 build `26300.10248`，MXC SDK 1.2.0）通过直接调用 SDK 验证的事实：
 
-前置条件（据 MXC 公开文档）：Windows 11 24H2 及以上的受支持 ProcessContainer 环境；TypeScript/npm 路径需要 Node 24.21.0+ 或 26.8.0+（DSH 的 Node 范围满足）。
+- `getPlatformSupport()` / `getAvailableBackends()` / `probe(request)`：本机仅支持 BaseContainer（`tier: base-container`、`needsDaclAugmentation: false`）；host 上其他 backend（`wslc`、`isolation_session`、`hyperlight`）不构成支持依据。
+- `spawnWithExtendedOptions(request, { stdio: 'inherit' })`：子进程 stdout/stderr 正常继承、退出码可等待；不需要 PTY。`run()` 会捕获输出，不适合作为 DSH runner 的交互执行路径。
+- `ui: { disable: false }` 是硬性前提：默认 UI 锁定会使 `node.exe`/`pwsh.exe` 以 `0xC0000142` 退出。
+- 文件系统：`readonlyPaths` 的卷根会级联授予读取，`readwritePaths` 的卷根不级联授予写入；`deniedPaths` 优先于显式授权，也可覆盖 `ALL_APPLICATION_PACKAGES` 的隐式访问。`ALL_APPLICATION_PACKAGES` 的可写 ACL 和每轮容器 temp 使 `enforcement: partial` 成为诚实结论。
+- 环境：PSEC 会把 `TEMP`/`TMP`/`LOCALAPPDATA` 重定向到每轮容器 profile（`%LOCALAPPDATA%\Packages\sandbox.{GUID}\AC`）；调用方无法通过请求环境固定这三个变量，容器 temp 在只读模式下仍可写。
+- 网络：默认拒绝；loopback 需要同时允许 `ingress` 与 `hostLoopback`。是否采用 DSH 兼容的 allow-all 或 MXC 默认 deny 是待确认决策。
+- `getTemporaryFilesPolicy()` 返回宿主 temp 读写，不适合 DSH；`getAvailableToolsPolicy` 的 `processcontainer` 过滤会排除具有 `ALL_APPLICATION_PACKAGES` 访问的目录（依赖隐式 ACL）；这些 helper 不是完整 BaseContainer 策略，不能替代显式路径审查。不要把基线样本的 exception 列表复制进 `deniedPaths`。
 
-## 5. Policy 映射待决项
+前置条件：受支持的 Windows 11 24H2+ ProcessContainer/BaseContainer 环境；SDK 要求 Node `>=24.0.0`，DSH 的 Node 范围满足。完整实测与文档依据见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md)。
 
-| DSH 输入 | MXC 计划 | 待定问题 |
+## 5. Policy 映射摘要
+
+推荐基线（方案 A：ambient 读；待确认项见 MXC-INTEGRATION 第 8 节）：
+
+| DSH 输入 | 推荐 MXC 映射 | 关键约束/待确认 |
 | --- | --- | --- |
-| `read-only` | 进程隔离；无可写根 | MXC filesystem 是路径允许列表，省略路径即受限；DSH `read-only` 只承诺禁写、未承诺限制读。是否利用 MXC 收紧读？如何补齐工具/系统读取路径？ |
-| `workspace-write` | `readwritePaths` 包含 workspace（以及私有 temp 等） | 私有 temp 的创建与隔离方式；`additionalWritableRoots` 是否在进程层支持（内置 Windows 实现忽略）；MXC 默认拒绝的读取路径如何开放。 |
-| `danger-full-access` | 不调用 `confine` | 无需实现；消费者直接 spawn。 |
-| `sessionId` | 可能映射为容器或隔离会话身份 | 每次调用创建容器，还是每 session 复用？资源释放与崩溃残留。 |
-| 超时 | 暂不设置 MXC timeout（由 DSH 控制） | 取消/强杀 runner 时如何终止 MXC 工作负载；避免双重超时。 |
-| 网络 / UI | MXC 默认限制 | DSH sandbox 词汇表不含网络/UI；若默认拒绝会改变现有命令行为，需要明确产品决策。 |
-| 错误 / 拒绝 | runner stderr 前缀 + 退出码；`denialSignatures` | MXC 的拒绝诊断文本需要实测后定义；区分 runner 失败与策略拒绝。 |
+| `read-only` | `readwritePaths: []`；`readonlyPaths` 为 ambient 只读根（本地盘符根 + 配置追加根）；`ui.disable: false` | 容器 temp 在只读下仍可写；`ALL_APPLICATION_PACKAGES` 可写 ACL 绕过；`enforcement: partial`。是否改用最小读集合（方案 B）待确认。 |
+| `workspace-write` | 在上述基础上加 `readwritePaths: [workspaceRoot, ...additionalWritableRoots]` | `readwritePaths` 卷根不级联；workspace 为卷根应 fail closed。宿主 temp 不授权，使用 PSEC 容器 temp。 |
+| `danger-full-access` | 不调用 `confine` | 消费者直接 spawn；若意外传入 provider，应 fail closed。 |
+| `additionalWritableRoots` | 建议在进程层也遵守（可选开关） | stock Windows 子进程忽略它们；MXC 支持。需校验存在/目录/符号链接，且卷根需拒绝。 |
+| `sessionId` | 无等价物；每轮创建容器和容器 temp | 不复刻 stock per-session 私有 temp；依赖跨调用 temp 的工具需验证。 |
+| 超时 / 取消 | 默认不设 MXC timeout；消费者外部终止 runner | 需验证 runner 被杀后容器/进程树清理；避免双重超时。 |
+| 网络 | 待确认：建议 DSH 兼容 allow-all，可配置 MXC 默认 deny | DSH 词汇表不含网络；默认拒绝会破坏 git/npm/loopback。 |
+| 错误 / 拒绝 | `enforcement: partial`；DSH Windows denial 方言；启动前 `mxc-runner:` + 127 | MXC 启动前后必须区分；cmd 本地化拒绝文本的限制与 stock 相同；`describe()` 仍返回 `undefined`。 |
 
-注意：MXC ProcessContainer 需要 Windows 11 24H2 及以上和受支持的 ProcessContainer 环境；不可用时必须 fail closed。这里不假设当前主机具备条件。
+已确定项：仅 Windows + BaseContainer T1；不支持 T2/T3/DACL；UI 必须允许 Win32k；不降级、不回退；无法满足时 fail closed。当前主机满足 MXC build 门槛并通过探测，但实现仍必须每轮/每主机运行时校验。
 
 ## 6. 实现顺序建议
 
-1. 引入 `@microsoft/mxc-sdk`（核对版本与 Node 要求），先实现可独立运行的 runner 与 MXC 探测/执行。
-2. 定义并测试 DSH → MXC 策略映射，尤其是读权限与网络默认值。
-3. 接入 provider：返回正确的 `enforcement`、`denialSignatures`、`runnerFailureRules`；任何未覆盖情形继续抛 `SANDBOX_UNAVAILABLE`。
-4. 处理信号、超时、容器清理、并发与每 session 状态。
-5. 用临时 profile 安装并验证 `read-only` / `workspace-write` 的允许与拒绝行为，再考虑日常使用。
+1. ~~引入 `@microsoft/mxc-sdk`~~（已完成，1.2.0 精确锁定）；~~调研映射与主机行为~~（已完成，见 MXC-INTEGRATION）。
+2. 实现 T1-only 校验器、Windows 命令行序列化与策略规范化（纯函数 + 单测），确定 D1/D2/D4 等决策。
+3. 实现 runner：动态导入、双检、请求 probe、继承 stdio、退出码/信号转发、清理；在独立脚本中先验证。
+4. 接入 provider：runner 参数编码、`enforcement: partial`、`denialSignatures`、`runnerFailureRules`；任何未覆盖情形继续 fail closed。
+5. 在隔离临时 profile 做 DSH 端到端验证（`read-only`、`workspace-write`、额外根、temp、拒绝/runner failure 分类），再验证取消、并发和崩溃清理。
+6. 全部通过且用户确认待决项后，才考虑日常 profile 使用。
 
 ## 7. 验证现状
 
-- 已覆盖：清单/版本/平台/LF/图标/元数据测试；fail-closed provider 测试；runner 退出 127 测试；插件补丁在 DSH 中的组合检查；隔离临时 profile 的 bundle 安装、headless 启动与 provider 激活验证。
-- 未覆盖：真实 MXC 调用、Windows 主机约束验证、DSH UI 显示验证、日常 profile 安装。
+- 已覆盖：清单/版本/平台/LF/图标/元数据测试；fail-closed provider 测试；runner 退出 127 测试；插件补丁在 DSH 中的组合检查；隔离临时 profile 的 bundle 安装、headless 启动与 provider 激活验证；MXC SDK 1.2.0 的直接主机探测，以及 UI、文件系统、ACL、环境/temp、loopback 网络、继承 stdio、拒绝文本等实测（见 MXC-INTEGRATION）。
+- 未覆盖：T1 校验器与策略映射代码、provider/runner 的 MXC 实现、DSH 消费者下的 MXC 端到端行为、超时/取消/并发/清理可靠性、真实互联网访问、Windows 日常 profile 安装。
 
 ## 8. 参考资料
 
 - MXC 项目与文档：<https://github.com/microsoft/mxc>、<https://learn.microsoft.com/windows/apps/develop/mxc/>
 - MXC 快速入门（Node 前置要求）：<https://learn.microsoft.com/windows/apps/develop/mxc/quickstart>
+- 本仓库：[MXC 接入调研与模式映射](MXC-INTEGRATION.md)
 - DSH 插件发布与 linked checkout 解析：安装目录中的 `docs/user/develop/basic/publish.md`

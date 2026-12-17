@@ -48,6 +48,14 @@ test('manifest declares the expected DSH bundle, platform, and engine requiremen
   })
 })
 
+test('manifest pins the researched MXC SDK version and lockfile agrees', () => {
+  assert.equal(pkg.dependencies?.['@microsoft/mxc-sdk'], '1.2.0')
+  const lock = readJson('package-lock.json')
+  assert.equal(lock.lockfileVersion, 3)
+  assert.equal(lock.packages[''].dependencies?.['@microsoft/mxc-sdk'], '1.2.0')
+  assert.equal(lock.packages['node_modules/@microsoft/mxc-sdk']?.version, '1.2.0')
+})
+
 test('the bundle patch disables the stock sandbox row and inserts the MXC provider', () => {
   const patch = readFileSync(join(root, 'cordis.patch.yml'), 'utf8')
   assert.match(patch, /- id: sandbox\n\s+disabled: true/)
@@ -67,6 +75,7 @@ test('runtime, metadata, and documentation files are present and listed for pack
     'icon.svg',
     'README.md',
     'docs/ARCHITECTURE.md',
+    'docs/MXC-INTEGRATION.md',
   ]) {
     assert.equal(existsSync(join(root, path)), true, `${path} must exist`)
   }

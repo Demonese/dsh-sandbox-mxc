@@ -42,5 +42,8 @@
       ],
       "patch": "./cordis.patch.yml"
     }
+  },
+  "dependencies": {
+    "@microsoft/mxc-sdk": "1.2.0"
   }
 }
