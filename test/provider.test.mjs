@@ -1,42 +1,296 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import test from 'node:test'
+import {
+  enumerateExistingDriveRoots,
+  isWindowsVolumeRoot,
+  windowsPathKey,
+} from '../src/paths.js'
+import { decodeRunnerPolicy } from '../src/runner-policy.js'
 import { findDshInstall, registerDshPeers } from './support/dsh-runtime.mjs'
+import { checkMxcHost } from './support/mxc-host.mjs'
 
 const installDir = findDshInstall()
 if (installDir !== undefined) registerDshPeers(installDir)
 
-const skip = installDir === undefined
-  ? 'set DSH_INSTALL_DIR to an installed @deepseek-ai/dsh to run the provider test'
+const dshSkip = installDir === undefined
+  ? 'set DSH_INSTALL_DIR to an installed @deepseek-ai/dsh to run provider tests'
   : false
+const windowsSkip = process.platform !== 'win32' && 'Windows filesystem semantics required'
+const mxc = await checkMxcHost()
+const mxcSkip = mxc.available ? false : mxc.reason
 
-test('MxcSandboxProvider registers as ctx.sandbox and fails closed', { skip }, async () => {
+const runnerPath = fileURLToPath(new URL('../runner.js', import.meta.url))
+
+async function withProvider(run) {
   const { Context } = await import('@deepseek-ai/cordis')
-  const { SandboxUnavailableError } = await import('@deepseek-ai/dsh-sandbox')
-  const { default: MxcSandboxProvider, MxcSandboxProvider: NamedProvider } = await import('../index.js')
-
-  assert.equal(MxcSandboxProvider, NamedProvider)
-
+  const { default: MxcSandboxProvider } = await import('../index.js')
   const ctx = new Context()
   const fiber = ctx.plugin(MxcSandboxProvider)
   await fiber
   try {
-    assert.ok(ctx.sandbox instanceof MxcSandboxProvider)
-    assert.equal(await ctx.sandbox.describe(), undefined)
-
-    for (const mode of ['read-only', 'workspace-write']) {
-      await assert.rejects(
-        ctx.sandbox.confine(['cmd.exe', '/c', 'exit', '0'], { mode, workspaceRoot: process.cwd() }),
-        error => {
-          assert.ok(error instanceof SandboxUnavailableError)
-          assert.equal(error.name, 'SandboxUnavailableError')
-          assert.equal(error.code, 'SANDBOX_UNAVAILABLE')
-          assert.match(error.message, /skeleton/)
-          assert.match(error.message, /MXC backend is not implemented/)
-          return true
-        },
-      )
-    }
+    return await run(ctx, MxcSandboxProvider)
   } finally {
     await fiber.dispose()
   }
+}
+
+function tempRoot(t, prefix = 'dsh-mxc-provider-') {
+  const root = mkdtempSync(join(tmpdir(), prefix))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  return realpathSync.native(root)
+}
+
+test('MxcSandboxProvider registers as ctx.sandbox and keeps describe() undefined', { skip: dshSkip }, async () => {
+  const { SandboxProvider } = await import('@deepseek-ai/dsh-sandbox')
+  const { default: MxcSandboxProvider, MxcSandboxProvider: NamedProvider } = await import('../index.js')
+  assert.equal(MxcSandboxProvider, NamedProvider)
+
+  const ctx = new (await import('@deepseek-ai/cordis')).Context()
+  const fiber = ctx.plugin(MxcSandboxProvider)
+  await fiber
+  try {
+    assert.ok(ctx.sandbox instanceof MxcSandboxProvider)
+    assert.ok(ctx.sandbox instanceof SandboxProvider)
+    assert.equal(await ctx.sandbox.describe(), undefined)
+  } finally {
+    await fiber.dispose()
+  }
+})
+
+test('maps read-only and workspace-write policies into enforced runner argv and facts', {
+  skip: dshSkip || windowsSkip || mxcSkip,
+}, async t => {
+  const root = tempRoot(t)
+  const workspace = join(root, 'workspace')
+  const extra = join(root, 'extra')
+  mkdirSync(workspace)
+  mkdirSync(extra)
+
+  const { classifyRunnerFailure, matchesSignature } = await import('@deepseek-ai/dsh-sandbox')
+  const callerReadOnly = ['cmd.exe', '/c', 'echo', 'read only']
+  const callerWrite = ['cmd.exe', '/c', 'exit', '0']
+
+  await withProvider(async ctx => {
+    const readOnly = await ctx.sandbox.confine(callerReadOnly, {
+      mode: 'read-only',
+      workspaceRoot: workspace,
+      additionalWritableRoots: [extra],
+    })
+    assert.equal(readOnly.argv[0], process.execPath)
+    assert.equal(readOnly.argv[1], runnerPath)
+    assert.equal(existsSync(readOnly.argv[1]), true)
+    assert.equal(readOnly.argv[2], '--policy')
+    assert.equal(readOnly.argv[4], '--')
+    assert.deepEqual(readOnly.argv.slice(5), callerReadOnly)
+    assert.equal(readOnly.enforcement, 'partial')
+    assert.deepEqual(readOnly.denialSignatures, [
+      'access is denied',
+      'access to the path',
+      'permission denied',
+      'operation not permitted',
+    ])
+    assert.deepEqual(readOnly.runnerFailureRules, [{
+      allowedExitCodes: [127],
+      fatalSignatures: ['mxc-runner: '],
+    }])
+
+    const readOnlyPayload = decodeRunnerPolicy(readOnly.argv[3])
+    assert.equal(readOnlyPayload.mode, 'read-only')
+    assert.equal(readOnlyPayload.workspaceRoot, workspace)
+    assert.deepEqual(readOnlyPayload.readwritePaths, [])
+    for (const driveRoot of enumerateExistingDriveRoots()) {
+      assert.ok(readOnlyPayload.readonlyPaths.includes(driveRoot), `readonlyPaths must include ${driveRoot}`)
+    }
+    assert.equal(
+      readOnlyPayload.readonlyPaths.some(path => windowsPathKey(path) === windowsPathKey(extra)),
+      false,
+      'read-only mode must not grant additionalWritableRoots',
+    )
+
+    assert.deepEqual(classifyRunnerFailure(127, 'mxc-runner: startup refused\n', readOnly.runnerFailureRules), {
+      detail: 'mxc-runner: startup refused',
+    })
+    assert.equal(classifyRunnerFailure(127, 'workload exited 127\n', readOnly.runnerFailureRules), undefined)
+    assert.equal(classifyRunnerFailure(0, 'mxc-runner: should not match\n', readOnly.runnerFailureRules), undefined)
+    assert.equal(matchesSignature(1, 'Access is denied.\n', readOnly.denialSignatures), true)
+    assert.equal(matchesSignature(1, 'Access to the path is denied.\n', readOnly.denialSignatures), true)
+
+    const workspaceWrite = await ctx.sandbox.confine(callerWrite, {
+      mode: 'workspace-write',
+      workspaceRoot: workspace,
+      additionalWritableRoots: [extra],
+    })
+    assert.deepEqual(workspaceWrite.argv.slice(5), callerWrite)
+    assert.equal(workspaceWrite.enforcement, 'partial')
+    const writePayload = decodeRunnerPolicy(workspaceWrite.argv[3])
+    assert.equal(writePayload.mode, 'workspace-write')
+    assert.equal(writePayload.workspaceRoot, workspace)
+    assert.deepEqual(
+      writePayload.readwritePaths.map(windowsPathKey).sort(),
+      [workspace, extra].map(windowsPathKey).sort(),
+    )
+    for (const path of writePayload.readwritePaths) {
+      assert.equal(isWindowsVolumeRoot(path), false)
+    }
+    for (const driveRoot of enumerateExistingDriveRoots()) {
+      assert.ok(writePayload.readonlyPaths.includes(driveRoot), `readonlyPaths must include ${driveRoot}`)
+    }
+  })
+})
+
+test('rejects unenforceable policies, volume-root writes, and invalid argv before MXC', {
+  skip: dshSkip || windowsSkip,
+}, async t => {
+  const root = tempRoot(t)
+  const workspace = join(root, 'workspace')
+  const missing = join(root, 'missing')
+  mkdirSync(workspace)
+
+  const { SandboxInvalidRootError } = await import('@deepseek-ai/dsh-sandbox')
+
+  const expectInvalidRoot = async (promise, pattern) => {
+    await assert.rejects(promise, error => {
+      assert.ok(error instanceof SandboxInvalidRootError, `expected SandboxInvalidRootError, got ${error?.name}: ${error?.message}`)
+      assert.equal(error.code, 'SANDBOX_INVALID_ROOT')
+      assert.match(error.message, pattern)
+      return true
+    })
+  }
+
+  await withProvider(async ctx => {
+    await expectInvalidRoot(
+      ctx.sandbox.confine(['cmd.exe', '/c', 'exit', '0'], { mode: 'workspace-write', workspaceRoot: 'C:\\' }),
+      /volume root/u,
+    )
+    await expectInvalidRoot(
+      ctx.sandbox.confine(['cmd.exe', '/c', 'exit', '0'], {
+        mode: 'workspace-write',
+        workspaceRoot: workspace,
+        additionalWritableRoots: ['C:\\'],
+      }),
+      /volume root/u,
+    )
+    await expectInvalidRoot(
+      ctx.sandbox.confine(['cmd.exe', '/c', 'exit', '0'], { mode: 'workspace-write', workspaceRoot: missing }),
+      /existing directory/u,
+    )
+    await expectInvalidRoot(
+      ctx.sandbox.confine(['cmd.exe', '/c', 'exit', '0'], {
+        mode: 'workspace-write',
+        workspaceRoot: workspace,
+        additionalWritableRoots: [missing],
+      }),
+      /cannot read|existing directory/u,
+    )
+    await expectInvalidRoot(
+      ctx.sandbox.confine(['cmd.exe', '/c', 'exit', '0'], { mode: 'workspace-write', workspaceRoot: 'relative' }),
+      /absolute/u,
+    )
+    const junctionRoot = join(root, 'junction-root')
+    try {
+      symlinkSync(workspace, junctionRoot, 'junction')
+    } catch {
+      // Creating a junction can be unavailable in some environments; the DSH
+      // validator's symlink rejection is also covered by its own contract.
+    }
+    if (existsSync(junctionRoot)) {
+      await expectInvalidRoot(
+        ctx.sandbox.confine(['cmd.exe', '/c', 'exit', '0'], {
+          mode: 'workspace-write',
+          workspaceRoot: workspace,
+          additionalWritableRoots: [junctionRoot],
+        }),
+        /physical directory|symlink/u,
+      )
+    }
+
+    await assert.rejects(
+      ctx.sandbox.confine(['cmd.exe', '/c', 'exit', '0'], { mode: 'danger-full-access', workspaceRoot: workspace }),
+      /only supports read-only and workspace-write/u,
+    )
+    await assert.rejects(
+      ctx.sandbox.confine([], { mode: 'read-only', workspaceRoot: workspace }),
+      /argv/u,
+    )
+    await assert.rejects(
+      ctx.sandbox.confine(['node.exe', 'bad\0arg'], { mode: 'read-only', workspaceRoot: workspace }),
+      /NUL/u,
+    )
+    await assert.rejects(
+      ctx.sandbox.confine(['x', 'a'.repeat(40000)], { mode: 'read-only', workspaceRoot: workspace }),
+      /Windows allows at most/u,
+    )
+    const aborted = new AbortController()
+    aborted.abort()
+    await assert.rejects(
+      ctx.sandbox.confine(['cmd.exe', '/c', 'exit', '0'], { mode: 'read-only', workspaceRoot: workspace }, aborted.signal),
+      error => {
+        assert.equal(error.name, 'AbortError')
+        return true
+      },
+    )
+  })
+})
+
+test('provider-wrapped argv executes through the runner and enforces workspace-write/read-only', {
+  skip: dshSkip || windowsSkip || mxcSkip,
+}, async t => {
+  const root = tempRoot(t)
+  const workspace = join(root, 'workspace')
+  mkdirSync(workspace)
+  const writeMarker = join(workspace, 'provider-write.txt')
+  const deniedMarker = join(workspace, 'provider-denied.txt')
+
+  const writeScript = 'require("node:fs").writeFileSync(process.argv[1], "provider-roundtrip")'
+  const writeArgv = [process.execPath, '-e', writeScript, writeMarker]
+  const denyScript = 'const fs = require("node:fs"); let result = "none"; try { fs.writeFileSync(process.argv[1], "x"); result = "allowed"; } catch (error) { result = error.code || error.message } console.log(result)'
+  const denyArgv = [process.execPath, '-e', denyScript, deniedMarker]
+
+  await withProvider(async ctx => {
+    const writeConfined = await ctx.sandbox.confine(writeArgv, {
+      mode: 'workspace-write',
+      workspaceRoot: workspace,
+    })
+    const writeResult = spawnSync(writeConfined.argv[0], writeConfined.argv.slice(1), {
+      cwd: workspace,
+      encoding: 'utf8',
+      env: process.env,
+      windowsHide: true,
+      timeout: 30000,
+    })
+    assert.equal(writeResult.error, undefined)
+    assert.equal(writeResult.status, 0, `stdout:\n${writeResult.stdout}\nstderr:\n${writeResult.stderr}`)
+    assert.equal(writeResult.stderr.includes('mxc-runner:'), false)
+    assert.equal(readFileSync(writeMarker, 'utf8'), 'provider-roundtrip')
+
+    const readOnlyConfined = await ctx.sandbox.confine(denyArgv, {
+      mode: 'read-only',
+      workspaceRoot: workspace,
+    })
+    const denyResult = spawnSync(readOnlyConfined.argv[0], readOnlyConfined.argv.slice(1), {
+      cwd: workspace,
+      encoding: 'utf8',
+      env: process.env,
+      windowsHide: true,
+      timeout: 30000,
+    })
+    assert.equal(denyResult.error, undefined)
+    assert.equal(denyResult.status, 0, `stdout:\n${denyResult.stdout}\nstderr:\n${denyResult.stderr}`)
+    assert.equal(denyResult.stderr.includes('mxc-runner:'), false)
+    assert.notEqual(denyResult.stdout.trim(), 'allowed')
+    assert.equal(existsSync(deniedMarker), false)
+  })
 })

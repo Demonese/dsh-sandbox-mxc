@@ -2,7 +2,7 @@
   "name": "@local/dsh-sandbox-mxc",
   "version": "0.1.0",
   "private": true,
-  "description": "DeepSeek Harness sandbox-provider scaffold for replacing the built-in Windows ACL backend with a custom Microsoft Execution Containers (MXC) implementation.",
+  "description": "DeepSeek Harness sandbox provider and runner that replace the built-in Windows ACL backend with Microsoft Execution Containers (MXC) BaseContainer (T1) confinement.",
   "type": "module",
   "main": "./index.js",
   "exports": {
@@ -23,7 +23,7 @@
     "README.md"
   ],
   "scripts": {
-    "test": "node --test \"test/*.test.mjs\""
+    "test": "node --test --test-concurrency=1 \"test/*.test.mjs\""
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1",

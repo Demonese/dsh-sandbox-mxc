@@ -68,6 +68,14 @@ test('runtime, metadata, and documentation files are present and listed for pack
     'index.js',
     'runner.js',
     'src/provider.js',
+    'src/policy.js',
+    'src/runner-policy.js',
+    'src/runner-cli.js',
+    'src/runner-request.js',
+    'src/t1.js',
+    'src/paths.js',
+    'src/win32-command.js',
+    'src/errors.js',
     'src/contract.js',
     'cordis.patch.yml',
     'locale/en.json',
@@ -98,7 +106,7 @@ test('locale metadata is complete for both shipped languages', () => {
     assert.equal(typeof meta.description, 'string')
     assert.match(meta.description, /MXC/)
     assert.match(meta.description, /SANDBOX_UNAVAILABLE/)
-    assert.equal(meta.detail, undefined, 'the skeleton uses the README fallback, not a feature-image detail document')
+    assert.equal(meta.detail, undefined, 'the plugin uses the README fallback, not a feature-image detail document')
   }
 })
 

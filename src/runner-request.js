@@ -1,0 +1,121 @@
+/**
+ * Build the concrete MXC ContainerRequest from a validated runner policy.
+ *
+ * This module is runner-side and depends only on Node built-ins and local
+ * modules. It revalidates filesystem metadata at launch time (directory
+ * existence, physical-path identity, no volume-root write grants), adds the
+ * runner's cwd as a read root when the policy does not already cover it, and
+ * applies the user-approved fixed UI and allow-all network settings.
+ */
+import { canonicalizeExistingDirectory, isWindowsPathCovered, isWindowsVolumeRoot, windowsPathKey } from './paths.js'
+import { validateRunnerPolicy } from './runner-policy.js'
+import { toWindowsCommandLine } from './win32-command.js'
+
+/** Environment variables MXC requires for a Windows ProcessContainer launch. */
+export const REQUIRED_ENVIRONMENT_NAMES = Object.freeze(['SYSTEMROOT', 'LOCALAPPDATA'])
+
+/**
+ * Approved network mapping: egress, ingress, and host loopback are all allowed.
+ * DSH has no network dimension; denying by default would break package managers,
+ * git, and local service workflows.
+ */
+export const FIXED_NETWORK_POLICY = Object.freeze({
+  egress: Object.freeze({ default: 'allow' }),
+  ingress: Object.freeze({ default: 'allow', hostLoopback: 'allow' }),
+})
+
+/**
+ * UI stays enabled so Win32k-dependent programs (node.exe, pwsh.exe) can
+ * initialize; clipboard and input injection remain at their denied defaults.
+ */
+export const FIXED_UI_POLICY = Object.freeze({ disable: false })
+
+/**
+ * Build the MXC request for one workload invocation.
+ *
+ * @param {object} input - invocation inputs.
+ * @param {unknown} input.policy - runner policy payload (validated here).
+ * @param {readonly string[]} input.argv - exact caller argv.
+ * @param {string} input.cwd - runner's current working directory.
+ * @param {Record<string, string | undefined>} input.environment - runner environment to forward.
+ * @returns {Record<string, unknown>} complete MXC ContainerRequest.
+ * @throws {Error} when policy, paths, environment, or argv cannot be enforced.
+ */
+export function buildWorkloadRequest({ policy, argv, cwd, environment }) {
+  const normalized = validateRunnerPolicy(policy)
+
+  const command = toWindowsCommandLine(argv)
+
+  const physicalCwd = canonicalizeExistingDirectory(cwd)
+
+  const readwritePaths = []
+  for (const path of normalized.readwritePaths) {
+    if (isWindowsVolumeRoot(path)) {
+      throw new Error(`refusing volume-root readwrite path ${JSON.stringify(path)}`)
+    }
+    const physical = canonicalizeExistingDirectory(path)
+    if (windowsPathKey(physical) !== windowsPathKey(path)) {
+      throw new Error(
+        `readwrite path must be the physical directory path; ${JSON.stringify(path)} resolves to ${JSON.stringify(physical)}`,
+      )
+    }
+    readwritePaths.push(path)
+  }
+
+  const readonlyPaths = [...normalized.readonlyPaths]
+  if (![...readwritePaths, ...readonlyPaths].some(root => isWindowsPathCovered(root, physicalCwd))) {
+    readonlyPaths.push(physicalCwd)
+  }
+
+  const childEnvironment = buildChildEnvironment(environment)
+
+  return {
+    containment: { type: 'processcontainer' },
+    command,
+    workingDirectory: physicalCwd,
+    environment: childEnvironment,
+    inheritDefaultEnvironment: false,
+    ui: { ...FIXED_UI_POLICY },
+    network: {
+      egress: { ...FIXED_NETWORK_POLICY.egress },
+      ingress: { ...FIXED_NETWORK_POLICY.ingress },
+    },
+    filesystem: {
+      readwritePaths,
+      readonlyPaths,
+    },
+  }
+}
+
+/**
+ * Copy the runner environment into a plain string map and verify the platform
+ * variables MXC requires (case-insensitively, since Windows preserves the
+ * machine's spelling such as `SystemRoot`).
+ *
+ * @param {unknown} environment - runner environment.
+ * @returns {Record<string, string>} child environment.
+ * @throws {Error} when the environment is malformed or lacks required names.
+ */
+function buildChildEnvironment(environment) {
+  if (environment === null || typeof environment !== 'object' || Array.isArray(environment)) {
+    throw new Error('environment must be an object')
+  }
+  const childEnvironment = {}
+  for (const [key, value] of Object.entries(environment)) {
+    if (value === undefined) continue
+    if (typeof value !== 'string') {
+      throw new Error(`environment variable ${JSON.stringify(key)} must be a string`)
+    }
+    if (key.length === 0 || key.includes('\0') || value.includes('\0')) {
+      throw new Error(`environment variable ${JSON.stringify(key)} contains an invalid key or NUL byte`)
+    }
+    childEnvironment[key] = value
+  }
+  const lowerCaseKeys = new Set(Object.keys(childEnvironment).map(key => key.toLowerCase()))
+  for (const required of REQUIRED_ENVIRONMENT_NAMES) {
+    if (!lowerCaseKeys.has(required.toLowerCase())) {
+      throw new Error(`environment is missing required MXC variable ${required}`)
+    }
+  }
+  return childEnvironment
+}
