@@ -74,6 +74,9 @@ async function run() {
     processHandle = handle
     if (interrupted) handle.kill()
     const result = await handle.wait()
+    if (result === null || typeof result !== 'object' || !Number.isInteger(result.exitCode)) {
+      throw new Error(`MXC workload wait returned an invalid exit code: ${errorDetail(result?.exitCode)}`)
+    }
     return result.exitCode
   } finally {
     processHandle = undefined

@@ -19,14 +19,14 @@ import {
   windowsPathKey,
 } from '../src/paths.js'
 import { decodeRunnerPolicy } from '../src/runner-policy.js'
-import { findDshInstall, registerDshPeers } from './support/dsh-runtime.mjs'
+import { findDshRuntimeRoot, registerDshPeers } from './support/dsh-runtime.mjs'
 import { checkMxcHost } from './support/mxc-host.mjs'
 
-const installDir = findDshInstall()
-if (installDir !== undefined) registerDshPeers(installDir)
+const runtimeRoot = findDshRuntimeRoot()
+if (runtimeRoot !== undefined) registerDshPeers(runtimeRoot)
 
-const dshSkip = installDir === undefined
-  ? 'set DSH_INSTALL_DIR to an installed @deepseek-ai/dsh to run provider tests'
+const dshSkip = runtimeRoot === undefined
+  ? 'DSH peer packages are unavailable (set DSH_INSTALL_DIR or install devDependencies)'
   : false
 const windowsSkip = process.platform !== 'win32' && 'Windows filesystem semantics required'
 const mxc = await checkMxcHost()
@@ -290,7 +290,11 @@ test('provider-wrapped argv executes through the runner and enforces workspace-w
     assert.equal(denyResult.error, undefined)
     assert.equal(denyResult.status, 0, `stdout:\n${denyResult.stdout}\nstderr:\n${denyResult.stderr}`)
     assert.equal(denyResult.stderr.includes('mxc-runner:'), false)
-    assert.notEqual(denyResult.stdout.trim(), 'allowed')
+    const denial = denyResult.stdout.trim()
+    assert.ok(
+      denial === 'EPERM' || denial === 'EACCES',
+      `the workload must attempt and observe the write denial, got ${JSON.stringify(denial)}`,
+    )
     assert.equal(existsSync(deniedMarker), false)
   })
 })

@@ -45,8 +45,10 @@ export function parseRunnerArguments(args) {
   if (argv.length === 0) {
     throw new RunnerInvocationError('missing command argv after "--"')
   }
-  if (argv.some(token => typeof token !== 'string')) {
-    throw new RunnerInvocationError('command argv must contain only strings')
+  for (let index = 0; index < argv.length; index += 1) {
+    if (typeof argv[index] !== 'string') {
+      throw new RunnerInvocationError('command argv must contain only strings')
+    }
   }
   return { encodedPolicy, argv: [...argv] }
 }

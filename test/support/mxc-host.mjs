@@ -3,8 +3,23 @@
  *
  * Kept independent of `src/t1.js` so a broken guard cannot cause the MXC
  * integration tests to skip instead of failing. Integration tests skip only
- * when the local machine truly does not offer the supported BaseContainer tier.
+ * when the local machine truly does not offer the supported BaseContainer tier
+ * with the approved loopback and default-deny UI capabilities. The required UI
+ * field names are duplicated here deliberately.
  */
+const UI_CAPABILITIES = [
+  'canBlockClipboardRead',
+  'canBlockClipboardWrite',
+  'canBlockInputInjection',
+  'canBlockInputMethodChanges',
+  'canBlockExternalUiObjects',
+  'canBlockGlobalUiNamespace',
+  'canBlockDesktopSwitching',
+  'canBlockLogoffOrShutdown',
+  'canBlockSystemParameterChanges',
+  'canBlockDisplaySettingsChanges',
+]
+
 export async function checkMxcHost() {
   if (process.platform !== 'win32') {
     return { available: false, reason: 'MXC BaseContainer is Windows-only' }
@@ -29,14 +44,34 @@ export async function checkMxcHost() {
         reason: `MXC isolation tier is ${JSON.stringify(support.isolationTier)}, not base-container`,
       }
     }
+    if (support.uiCapabilities === null || typeof support.uiCapabilities !== 'object') {
+      return { available: false, reason: 'MXC host did not report UI restriction capabilities' }
+    }
+    for (const capability of UI_CAPABILITIES) {
+      if (support.uiCapabilities[capability] !== true) {
+        return { available: false, reason: `MXC host cannot enforce required UI restriction ${capability}` }
+      }
+    }
     const backends = sdk.getAvailableBackends()
-    const processContainer = Array.isArray(backends)
-      ? backends.find(entry => entry?.backend === 'processcontainer')
-      : undefined
-    if (processContainer?.tier !== 'base-container') {
-      return {
-        available: false,
-        reason: `MXC processcontainer tier is ${JSON.stringify(processContainer?.tier)}, not base-container`,
+    const processContainers = Array.isArray(backends)
+      ? backends.filter(entry => entry?.backend === 'processcontainer')
+      : []
+    if (processContainers.length === 0) {
+      return { available: false, reason: 'MXC does not offer the processcontainer backend' }
+    }
+    for (const processContainer of processContainers) {
+      if (processContainer?.tier !== 'base-container') {
+        return {
+          available: false,
+          reason: `MXC processcontainer tier is ${JSON.stringify(processContainer?.tier)}, not base-container`,
+        }
+      }
+      if (!Array.isArray(processContainer.capabilities)
+        || !processContainer.capabilities.includes('ingressHostLoopbackAllow')) {
+        return {
+          available: false,
+          reason: 'MXC processcontainer lacks ingressHostLoopbackAllow',
+        }
       }
     }
     return { available: true, reason: 'BaseContainer host available' }

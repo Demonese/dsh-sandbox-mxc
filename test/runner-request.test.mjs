@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -167,6 +167,20 @@ test('forwards the full environment and validates required names case-insensitiv
     environment: { LOCALAPPDATA: 'C:\\Users\\tester' },
   }), /SYSTEMROOT/u)
 
+  for (const emptyEnvironment of [
+    { SystemRoot: '', LOCALAPPDATA: 'C:\\x' },
+    { SystemRoot: 'C:\\Windows', LOCALAPPDATA: '' },
+    { SystemRoot: ' \t ', LOCALAPPDATA: 'C:\\x' },
+    { SystemRoot: 'C:\\Windows', LOCALAPPDATA: '   ' },
+  ]) {
+    assert.throws(() => buildWorkloadRequest({
+      policy: readOnlyPolicy('C:\\work', ['C:\\']),
+      argv: ['cmd.exe', '/c', 'exit', '0'],
+      cwd: 'C:\\',
+      environment: emptyEnvironment,
+    }), /must not be empty/u)
+  }
+
   for (const invalidEnvironment of [
     undefined,
     null,
@@ -182,6 +196,114 @@ test('forwards the full environment and validates required names case-insensitiv
       environment: invalidEnvironment,
     }))
   }
+})
+
+test('canonicalizes an outside or junction cwd into a read grant and preserves environment strings', {
+  skip: process.platform !== 'win32' && 'Windows filesystem semantics required',
+}, t => {
+  const root = tempTree(t, 'dsh-mxc-request-cwd-')
+  const workspace = join(root, 'workspace')
+  const outside = join(root, 'outside space & 测试')
+  const junction = join(root, 'cwd-link')
+  mkdirSync(workspace)
+  mkdirSync(outside)
+  try {
+    symlinkSync(outside, junction, 'junction')
+  } catch {
+    t.skip('junction creation is not available in this environment')
+    return
+  }
+
+  const trickyEnvironment = {
+    SystemRoot: 'C:\\Windows',
+    LOCALAPPDATA: 'C:\\Users\\测试\\AppData\\Local',
+    EMPTY: '',
+    EQUALS: 'a=b=c',
+    QUOTES: '"quoted"',
+    NEWLINE: 'line1\nline2',
+    UNICODE: '测试 😀',
+  }
+  const viaOutside = buildWorkloadRequest({
+    policy: readOnlyPolicy(workspace, [workspace]),
+    argv: ['cmd.exe', '/c', 'exit', '0'],
+    cwd: outside,
+    environment: trickyEnvironment,
+  })
+  assert.equal(viaOutside.workingDirectory, outside)
+  assert.deepEqual(viaOutside.filesystem, {
+    readwritePaths: [],
+    readonlyPaths: [workspace, outside],
+  })
+  assert.deepEqual(viaOutside.environment, trickyEnvironment)
+
+  const viaJunction = buildWorkloadRequest({
+    policy: readOnlyPolicy(workspace, [workspace]),
+    argv: ['cmd.exe', '/c', 'exit', '0'],
+    cwd: junction,
+    environment: env(),
+  })
+  assert.equal(viaJunction.workingDirectory, outside)
+  assert.deepEqual(viaJunction.filesystem, {
+    readwritePaths: [],
+    readonlyPaths: [workspace, outside],
+  })
+})
+
+test('rejects a cwd symlink that resolves to a UNC path', {
+  skip: process.platform !== 'win32' && 'Windows filesystem semantics required',
+}, t => {
+  const root = tempTree(t, 'dsh-mxc-request-unc-')
+  const workspace = join(root, 'workspace')
+  const cwdLink = join(root, 'cwd-unc-link')
+  mkdirSync(workspace)
+  try {
+    symlinkSync('\\\\localhost\\C$\\Windows', cwdLink, 'dir')
+  } catch (error) {
+    t.skip(`UNC symlink creation is not available: ${error.code ?? error.message}`)
+    return
+  }
+  let resolved
+  try {
+    resolved = realpathSync.native(cwdLink)
+  } catch (error) {
+    t.skip(`UNC symlink target is not reachable: ${error.code ?? error.message}`)
+    return
+  }
+  if (!resolved.startsWith('\\\\')) {
+    t.skip(`UNC symlink did not resolve to a UNC path: ${resolved}`)
+    return
+  }
+  assert.throws(
+    () => buildWorkloadRequest({
+      policy: readOnlyPolicy(workspace, [workspace]),
+      argv: ['cmd.exe', '/c', 'exit', '0'],
+      cwd: cwdLink,
+      environment: env(),
+    }),
+    /working directory resolves to a UNC or network path/u,
+  )
+})
+
+test('rejects readwrite paths whose physical directory differs from the granted spelling', {
+  skip: process.platform !== 'win32' && 'Windows filesystem semantics required',
+}, t => {
+  const root = tempTree(t, 'dsh-mxc-request-link-')
+  const workspace = join(root, 'workspace')
+  const junction = join(root, 'workspace-link')
+  mkdirSync(workspace)
+  try {
+    symlinkSync(workspace, junction, 'junction')
+  } catch {
+    t.skip('junction creation is not available in this environment')
+    return
+  }
+
+  assert.throws(() => buildWorkloadRequest({
+    policy: workspaceWritePolicy(workspace, [workspace, junction], ['C:\\']),
+    argv: ['cmd.exe', '/c', 'exit', '0'],
+    cwd: workspace,
+    environment: env(),
+  }), /must be the physical directory path/u)
 })
 
 test('rejects invalid mapping, argv, cwd, and write paths before launch', {
@@ -209,6 +331,16 @@ test('rejects invalid mapping, argv, cwd, and write paths before launch', {
     policy: readOnlyPolicy(workspace, [workspace]),
     cwd: 'relative',
   }), /absolute Windows directory/u)
+  assert.throws(() => buildWorkloadRequest({
+    ...common,
+    policy: readOnlyPolicy(workspace, [workspace]),
+    cwd: '\\\\.\\pipe\\mxc-test',
+  }), /absolute Windows directory.*device namespaces/u)
+  assert.throws(() => buildWorkloadRequest({
+    ...common,
+    policy: readOnlyPolicy(workspace, [workspace]),
+    cwd: '\\\\server\\share\\dir',
+  }), /UNC and network working directories/u)
   assert.throws(() => buildWorkloadRequest({
     ...common,
     policy: readOnlyPolicy(workspace, [workspace]),

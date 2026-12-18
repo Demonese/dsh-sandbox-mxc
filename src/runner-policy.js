@@ -10,6 +10,7 @@
 import {
   dedupeWindowsPaths,
   isAbsoluteWindowsPath,
+  isUncWindowsPath,
   isWindowsVolumeRoot,
   windowsPathKey,
 } from './paths.js'
@@ -47,7 +48,12 @@ export function validateRunnerPolicy(payload) {
     throw new Error(`unsupported runner policy mode: ${JSON.stringify(payload.mode)}`)
   }
   if (!isAbsoluteWindowsPath(payload.workspaceRoot)) {
-    throw new Error('runner policy workspaceRoot must be an absolute Windows path')
+    throw new Error(
+      'runner policy workspaceRoot must be an absolute Windows path without NUL bytes or device namespaces',
+    )
+  }
+  if (isUncWindowsPath(payload.workspaceRoot)) {
+    throw new Error('runner policy workspaceRoot must be a local drive path; UNC and network paths are not supported')
   }
 
   const readwritePaths = validatePathArray('readwritePaths', payload.readwritePaths)
@@ -97,7 +103,14 @@ function validatePathArray(name, value) {
   for (let index = 0; index < value.length; index += 1) {
     const path = value[index]
     if (!isAbsoluteWindowsPath(path)) {
-      throw new Error(`runner policy ${name}[${index}] must be an absolute Windows path without NUL bytes`)
+      throw new Error(
+        `runner policy ${name}[${index}] must be an absolute Windows path without NUL bytes or device namespaces`,
+      )
+    }
+    if (isUncWindowsPath(path)) {
+      throw new Error(
+        `runner policy ${name}[${index}] must be a local drive path; UNC and network paths are not supported`,
+      )
     }
     paths.push(path)
   }

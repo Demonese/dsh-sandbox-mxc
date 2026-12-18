@@ -7,7 +7,13 @@
  * runner's cwd as a read root when the policy does not already cover it, and
  * applies the user-approved fixed UI and allow-all network settings.
  */
-import { canonicalizeExistingDirectory, isWindowsPathCovered, isWindowsVolumeRoot, windowsPathKey } from './paths.js'
+import {
+  canonicalizeExistingDirectory,
+  isUncWindowsPath,
+  isWindowsPathCovered,
+  isWindowsVolumeRoot,
+  windowsPathKey,
+} from './paths.js'
 import { validateRunnerPolicy } from './runner-policy.js'
 import { toWindowsCommandLine } from './win32-command.js'
 
@@ -46,7 +52,13 @@ export function buildWorkloadRequest({ policy, argv, cwd, environment }) {
 
   const command = toWindowsCommandLine(argv)
 
+  if (isUncWindowsPath(cwd)) {
+    throw new Error('UNC and network working directories are not supported')
+  }
   const physicalCwd = canonicalizeExistingDirectory(cwd)
+  if (isUncWindowsPath(physicalCwd)) {
+    throw new Error('working directory resolves to a UNC or network path, which is not supported')
+  }
 
   const readwritePaths = []
   for (const path of normalized.readwritePaths) {
@@ -111,10 +123,16 @@ function buildChildEnvironment(environment) {
     }
     childEnvironment[key] = value
   }
-  const lowerCaseKeys = new Set(Object.keys(childEnvironment).map(key => key.toLowerCase()))
+  const valuesByKey = new Map(
+    Object.entries(childEnvironment).map(([key, value]) => [key.toLowerCase(), value]),
+  )
   for (const required of REQUIRED_ENVIRONMENT_NAMES) {
-    if (!lowerCaseKeys.has(required.toLowerCase())) {
+    const value = valuesByKey.get(required.toLowerCase())
+    if (value === undefined) {
       throw new Error(`environment is missing required MXC variable ${required}`)
+    }
+    if (value.trim().length === 0) {
+      throw new Error(`environment variable ${required} must not be empty`)
     }
   }
   return childEnvironment

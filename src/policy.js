@@ -17,6 +17,7 @@ import {
   enumerateExistingDriveRoots,
   isAbsoluteWindowsPath,
   isExistingWindowsDirectory,
+  isUncWindowsPath,
   isWindowsVolumeRoot,
   windowsPathKey,
 } from './paths.js'
@@ -44,11 +45,25 @@ export function buildRunnerPolicy(policy) {
       'workspace root',
     )
   }
+  if (isUncWindowsPath(policy.workspaceRoot)) {
+    throw new SandboxInvalidRootError(
+      String(policy.workspaceRoot),
+      'UNC and network paths are not supported; use a local drive path',
+      'workspace root',
+    )
+  }
 
   const ambientReadRoots = enumerateExistingDriveRoots()
 
   if (policy.mode === 'read-only') {
     const workspaceRoot = canonicalPath(policy.workspaceRoot)
+    if (isUncWindowsPath(workspaceRoot)) {
+      throw new SandboxInvalidRootError(
+        String(policy.workspaceRoot),
+        'workspace resolves to a UNC or network path, which is not supported',
+        'workspace root',
+      )
+    }
     let readonlyPaths = ambientReadRoots
     if (isAbsoluteWindowsPath(workspaceRoot) && isExistingWindowsDirectory(workspaceRoot)) {
       readonlyPaths = addUncoveredReadRoot(readonlyPaths, workspaceRoot)
@@ -64,6 +79,17 @@ export function buildRunnerPolicy(policy) {
 
   // DSH validates additional roots (existence, directory, symlink rejection)
   // and canonicalizes the workspace; propagate its SandboxInvalidRootError.
+  if (Array.isArray(policy.additionalWritableRoots)) {
+    for (const root of policy.additionalWritableRoots) {
+      if (isUncWindowsPath(root)) {
+        throw new SandboxInvalidRootError(
+          String(root),
+          'UNC and network paths are not supported; use a local drive path',
+          'additional writable directory',
+        )
+      }
+    }
+  }
   const writableRoots = workspaceWritableRoots(policy)
   const workspaceRoot = writableRoots[0]
   if (!isExistingWindowsDirectory(workspaceRoot)) {
@@ -75,6 +101,13 @@ export function buildRunnerPolicy(policy) {
   }
   const workspaceKey = windowsPathKey(workspaceRoot)
   for (const root of writableRoots) {
+    if (isUncWindowsPath(root)) {
+      throw new SandboxInvalidRootError(
+        root,
+        'UNC and network paths are not supported; use a local drive path',
+        windowsPathKey(root) === workspaceKey ? 'workspace root' : 'additional writable directory',
+      )
+    }
     if (isWindowsVolumeRoot(root)) {
       throw new SandboxInvalidRootError(
         root,

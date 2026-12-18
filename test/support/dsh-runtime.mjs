@@ -6,7 +6,9 @@
 import { readFileSync } from 'node:fs'
 import { createRequire, registerHooks } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const repoRoot = fileURLToPath(new URL('../..', import.meta.url))
 
 /**
  * Read and verify the DSH CLI manifest at a candidate install root.
@@ -42,12 +44,37 @@ export function findDshInstall() {
 }
 
 /**
- * Resolve the host-supplied packages used by the provider and its tests from an
- * installed DSH tree, then register an ESM resolve hook for them.
- * @param {string} installDir - verified `@deepseek-ai/dsh` package directory.
+ * Locate a tree from which the DSH peer packages can be resolved.
+ *
+ * Prefer the installed DSH CLI (`DSH_INSTALL_DIR` or a resolvable
+ * `@deepseek-ai/dsh` package) to mirror the host, but fall back to this
+ * repository's declared devDependencies when no CLI install is configured.
+ * This keeps provider/policy tests from silently skipping on a normal checkout.
+ *
+ * @returns {string | undefined} a directory whose Node resolution exposes both
+ *   `@deepseek-ai/dsh-sandbox` and `@deepseek-ai/cordis`.
  */
-export function registerDshPeers(installDir) {
-  const require = createRequire(join(installDir, 'package.json'))
+export function findDshRuntimeRoot() {
+  const install = findDshInstall()
+  if (install !== undefined) return install
+  try {
+    const require = createRequire(join(repoRoot, 'package.json'))
+    require.resolve('@deepseek-ai/dsh-sandbox/package.json')
+    require.resolve('@deepseek-ai/cordis/package.json')
+    return repoRoot
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Resolve the host-supplied packages used by the provider and its tests from an
+ * installed DSH tree or repository peer installation, then register an ESM
+ * resolve hook for them.
+ * @param {string} runtimeRoot - directory accepted by {@link findDshRuntimeRoot}.
+ */
+export function registerDshPeers(runtimeRoot) {
+  const require = createRequire(join(runtimeRoot, 'package.json'))
   const urls = new Map()
   for (const name of ['@deepseek-ai/dsh-sandbox', '@deepseek-ai/cordis']) {
     const packagePath = require.resolve(`${name}/package.json`)

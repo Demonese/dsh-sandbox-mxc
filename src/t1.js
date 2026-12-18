@@ -26,6 +26,26 @@ export const PROCESS_CONTAINER_BACKEND = 'processcontainer'
  */
 export const HOST_LOOPBACK_CAPABILITY = 'ingressHostLoopbackAllow'
 
+/**
+ * UI restrictions relied on by the fixed request `ui: { disable: false }`.
+ * With `disable: false`, every omitted UI field defaults to denied (clipboard,
+ * input injection, IME, desktop/system controls, external handles/atoms); the
+ * host must be able to enforce all of them. An unobservable or false capability
+ * would mean the approved default-deny UI posture cannot be guaranteed.
+ */
+export const REQUIRED_UI_CAPABILITIES = Object.freeze([
+  'canBlockClipboardRead',
+  'canBlockClipboardWrite',
+  'canBlockInputInjection',
+  'canBlockInputMethodChanges',
+  'canBlockExternalUiObjects',
+  'canBlockGlobalUiNamespace',
+  'canBlockDesktopSwitching',
+  'canBlockLogoffOrShutdown',
+  'canBlockSystemParameterChanges',
+  'canBlockDisplaySettingsChanges',
+])
+
 /** Raised when the host or a concrete request does not satisfy the T1 contract. */
 export class BaseContainerGuardError extends Error {
   /**
@@ -34,6 +54,28 @@ export class BaseContainerGuardError extends Error {
   constructor(detail) {
     super(detail)
     this.name = 'BaseContainerGuardError'
+  }
+}
+
+/**
+ * Validate the portable UI-restriction capabilities that back the fixed
+ * default-deny UI posture.
+ *
+ * @param {unknown} capabilities - `UiCapabilitySupport` from the SDK probe.
+ * @param {string} source - diagnostic origin of the facts.
+ * @returns {void}
+ * @throws {BaseContainerGuardError} when any required capability is not true.
+ */
+function assertUiCapabilities(capabilities, source) {
+  if (capabilities === null || typeof capabilities !== 'object' || Array.isArray(capabilities)) {
+    throw new BaseContainerGuardError(`${source} did not report UI restriction capabilities`)
+  }
+  for (const capability of REQUIRED_UI_CAPABILITIES) {
+    if (capabilities[capability] !== true) {
+      throw new BaseContainerGuardError(
+        `${source} cannot enforce required UI restriction ${capability}`,
+      )
+    }
   }
 }
 
@@ -61,6 +103,10 @@ export function assertPlatformSupport(support) {
       `MXC reports isolation tier ${JSON.stringify(support.isolationTier)}; only BaseContainer (${BASE_CONTAINER_TIER}) is supported`,
     )
   }
+  // Informational probe warnings concern optional capabilities outside the
+  // approved policy (currently identity-less loopback-proxy query failures).
+  // Tier, DACL, API, loopback, and UI facts are enforced explicitly instead.
+  assertUiCapabilities(support.uiCapabilities, 'MXC platform support')
 }
 
 /**
@@ -75,19 +121,21 @@ export function assertAvailableBackends(backends) {
   if (!Array.isArray(backends)) {
     throw new BaseContainerGuardError('MXC backend discovery returned no list')
   }
-  const backend = backends.find(entry => entry?.backend === PROCESS_CONTAINER_BACKEND)
-  if (backend === undefined) {
+  const processContainers = backends.filter(entry => entry?.backend === PROCESS_CONTAINER_BACKEND)
+  if (processContainers.length === 0) {
     throw new BaseContainerGuardError(`MXC does not offer the ${PROCESS_CONTAINER_BACKEND} backend`)
   }
-  if (backend.tier !== BASE_CONTAINER_TIER) {
-    throw new BaseContainerGuardError(
-      `MXC ${PROCESS_CONTAINER_BACKEND} backend tier is ${JSON.stringify(backend.tier)}; only BaseContainer (${BASE_CONTAINER_TIER}) is supported`,
-    )
-  }
-  if (!Array.isArray(backend.capabilities) || !backend.capabilities.includes(HOST_LOOPBACK_CAPABILITY)) {
-    throw new BaseContainerGuardError(
-      `MXC ${PROCESS_CONTAINER_BACKEND} backend lacks required capability ${HOST_LOOPBACK_CAPABILITY}`,
-    )
+  for (const backend of processContainers) {
+    if (backend.tier !== BASE_CONTAINER_TIER) {
+      throw new BaseContainerGuardError(
+        `MXC ${PROCESS_CONTAINER_BACKEND} backend tier is ${JSON.stringify(backend.tier)}; only BaseContainer (${BASE_CONTAINER_TIER}) is supported`,
+      )
+    }
+    if (!Array.isArray(backend.capabilities) || !backend.capabilities.includes(HOST_LOOPBACK_CAPABILITY)) {
+      throw new BaseContainerGuardError(
+        `MXC ${PROCESS_CONTAINER_BACKEND} backend lacks required capability ${HOST_LOOPBACK_CAPABILITY}`,
+      )
+    }
   }
 }
 
@@ -128,6 +176,9 @@ export function assertRequestProbe(result) {
       'MXC request probe reports that BaseContainer host-loopback allow is unsupported',
     )
   }
+  // `result.warnings` is operator-visible diagnostics for optional capabilities,
+  // not a tier fact; the T1 and UI facts above are checked explicitly.
+  assertUiCapabilities(facts.uiCapabilities, 'MXC request probe')
 }
 
 /**
