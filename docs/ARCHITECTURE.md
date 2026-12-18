@@ -130,6 +130,8 @@ provider 编码为单参数 base64url JSON；schema v1：
 
 Windows 命令行规则（`src/win32-command.js`）：按 MS C runtime / `CommandLineToArgvW` 规则转义，覆盖空格、制表符/换行、引号、尾随反斜杠（含引号前反斜杠加倍）、空参数、Unicode；总长度上限 32766 字符。不隐式包 `cmd.exe /c`。测试包括单元与实际 MXC roundtrip（含空串、引号、尾随反斜杠、换行、Unicode）。
 
+已评估针对 DSH `pwsh` 固定 argv 使用 `-EncodedCommand`（UTF-16LE base64）以省去脚本参数转义的方案：pwsh 7 需附加 `-OutputFormat Text` 才避免 stderr CLIXML，Windows PowerShell 5.1 仍输出 CLIXML，且 base64 约 2.67 倍膨胀、只覆盖 pwsh 7；其他 argv 和引导仍须通用序列化器。因此未引入专用路径；完整实测见 [MXC 接入与实现记录](MXC-INTEGRATION.md) 的 4.7。
+
 环境（`buildChildEnvironment`）：过滤 `undefined`；拒绝非字符串、空 key、NUL；原样保留键名（例如 `SystemRoot`）；大小写不敏感校验必需变量。PSEC 仍会把 `TEMP`/`TMP`/`LOCALAPPDATA` 覆盖为每轮容器 profile（`...\Packages\sandbox.{GUID}\AC`，temp 在其 `\Temp`）。
 
 ### 5.1 启动失败的判定
@@ -174,6 +176,8 @@ Windows 命令行规则（`src/win32-command.js`）：按 MS C runtime / `Comman
 - **ambient 读**：只读模式仍可读当前用户可读的本地卷内容；不提供最小读集合或额外只读根配置。这是为保持 DSH 读取语义的用户确认取舍，不是 MXC 推荐的最小权限配置。
 - **无 Config Schema**：读取范围、额外只读根、网络、deny 列表、内部 timeout、是否遵守额外可写根均不可配置；当前固定实现。
 - **额外可写根与 DSH 提示不一致**：本插件在进程层遵守 `additionalWritableRoots`；DSH `sandbox-policy` 的 Windows 提示仍说只对文件工具生效。提示在上游，无法由本插件修改；已在 DSH headless 中用 `--add-dir` 实测进程层可写。
+- **pwsh 语义与 DSH 提示不一致**：MXC 只读实测为 `FullLanguage`、命名管道与管道 stdio 可用；DSH `pwsh` 工具描述称只读为 `ConstrainedLanguage`、两种受限模式都禁止命名管道/管道 stdio。不要依赖该提示作为 MXC 下的安全边界。
+- **未采用 `-EncodedCommand`**：该方案只简化 pwsh 脚本参数转义，不能替代通用序列化器，并引入 CLIXML、5.1 回退与长度上限问题。
 - **额外根物理路径要求**：DSH 拒绝 8.3 短路径/符号链接形式的额外根；本插件在 runner 侧也拒绝物理路径不一致的写根。
 - **无额外只读根**：不在盘符根上的 UNC 等位置不能通过配置授予；若 workspace/cwd 落在这些位置，仅按“已存在”加入只读根，MXC 对 UNC 的行为未完整验证。
 - **网络**：固定 allow-all；loopback 已验证，真实互联网未验证。
@@ -189,6 +193,7 @@ Windows 命令行规则（`src/win32-command.js`）：按 MS C runtime / `Comman
 - runner 集成（真实 MXC）：退出码 7/127 透传与启动失败区分；缺失可执行文件；read-only 写拒绝/ambient 读/容器 temp 写；workspace-write 工作区与额外根可写、外部拒绝；argv 引号/空串/反斜杠/换行/Unicode；loopback 网络；cmd 与 PowerShell。
 - 隔离 DSH headless（离线 mock 模型）：workspace-write 基线；read-only 读允许/写拒绝；workspace-write 外部拒绝；`--add-dir` 额外根写成功且 read-only 忽略；缺失 `LOCALAPPDATA` 的 `SANDBOX_UNAVAILABLE` 分类；硬超时杀工作负载树且无残留。
 - 生命周期实验：见第 6 节；DSH Job + MXC Job、取消/强杀/逃逸/timeout。
+- 手动核对：pwsh 7 / Windows PowerShell 5.1 的 `-Command` 与 `-EncodedCommand` 输出差异；MXC 只读下的 pwsh 语言模式、命名管道与管道 stdio。详见 MXC 文档 4.7。
 
 未覆盖/有限覆盖：
 
@@ -196,6 +201,7 @@ Windows 命令行规则（`src/win32-command.js`）：按 MS C runtime / `Comman
 - 真实互联网访问（仅 loopback）；并发多容器压力；崩溃/启动窗口强杀；UNC、映射网络驱动器、长路径、junction/reparse point、8.3 路径的完整矩阵。
 - 可写根内部创建指向外部的符号链接/junction 后的写入行为（重解析点逃逸）；已覆盖额外根自身为 junction 时 DSH 的拒绝。
 - MXC SDK / DSH 升级后的行为回归（升级时需重跑主机探测、T1 校验、卷根级联读、容器 temp、UI、Job 清理与全部测试）。
+- pwsh 语言模式、命名管道/管道 stdio 与 `-EncodedCommand` 相关行为目前是手动核对，尚未加入自动化测试。
 - PTY 路径与其他 backend（不在支持范围）。
 
 ## 10. 参考资料

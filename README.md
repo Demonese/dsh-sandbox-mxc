@@ -85,6 +85,8 @@
 - **`enforcement: partial` 是真实结论**：容器 temp/profile 在只读模式下可写；带 `ALL_APPLICATION_PACKAGES` 写 ACE 的宿主目录也可能可写。未使用 `deniedPaths`；要求“宿主绝对零写”时当前方案不满足。
 - **无插件 Config Schema**：读取范围、额外只读根、网络策略、deny 列表、内部 timeout、是否遵守额外可写根均不可配置；当前为固定实现。`additionalWritableRoots` 的进程层支持已固定开启。
 - **与 DSH 提示文本的已知差异**：DSH `sandbox-policy` 的 Windows 提示仍称额外可写根只对文件工具生效、不作用于沙箱子进程；本插件实际上在进程层也授予它们（已通过 `--add-dir` 端到端验证）。提示文本位于 DSH 上游，本插件无法修改；用户应知悉这一差异。
+- **pwsh 语义也和 DSH 提示文本不一致**：DSH `pwsh` 工具描述称 Windows 只读沙箱中 PowerShell 运行在 `ConstrainedLanguage`，且两种受限模式都禁止命名管道/管道 stdio。本机 MXC 只读模式实测：`LanguageMode` 为 `FullLanguage`（`[math]::Sqrt(4)` 成功），Node 命名管道服务器与 `spawnSync` 管道 stdio 均成功。这与 MXC 只读容器 temp 可写（`enforcement: partial`）及 ProcessContainer 并非 ACL 受限令牌有关；`-EncodedCommand` 不会改变这些行为。不要依赖上述 DSH 提示作为 MXC 下的安全边界；文件与网络约束仍由 MXC 强制。
+- **未采用 `pwsh -EncodedCommand` 专用路径**：评估过用 UTF-16LE base64 消除 PowerShell 脚本参数的引号问题，但需额外 `-OutputFormat Text`（否则 stderr 变成 CLIXML）、Windows PowerShell 5.1 上仍会输出 CLIXML、base64 约 2.67 倍膨胀会显著压低脚本长度上限，而且只覆盖 pwsh 7；其他 argv 仍需要通用序列化器。因此保留通用 `win32-command` 路径，详见 [MXC 接入与实现记录](docs/MXC-INTEGRATION.md) 的 PowerShell 评估。
 - **额外可写根必须是物理路径**：DSH 会拒绝 8.3 短路径/符号链接形式的额外根（实测 `--add-dir` 短路径返回 `SandboxInvalidRootError`）；UNC、长路径与 reparse point 的写授权未完整实测。
 - **工作区内的重解析点未做专项逃逸验证**：workspace 内部创建符号链接/junction 指向外部后再写入的行为依赖 MXC 对 reparse point 的解析；本轮只验证了 DSH 对额外根自身为 junction 的拒绝，未测试“可写根内部的链接指向外部”场景。
 - **每轮容器 temp**：`TEMP`/`TMP`/`LOCALAPPDATA` 指向每轮容器 profile，跨调用不保留；依赖固定 `%LOCALAPPDATA%` 或跨命令 temp 的工具需单独验证。
@@ -156,6 +158,7 @@ npm test
 - `npm test`：55 项测试全部通过（55 pass / 0 fail / 0 skip，约 25 秒；含真实 MXC 集成测试）。
 - 隔离 headless profile + 离线 mock Messages 服务（未使用真实 key）：`workspace-write` 基线、`read-only` 写拒绝与读允许、`workspace-write` 工作区/额外根可写与外部拒绝、`read-only` 忽略额外根、`--add-dir`、缺失 `LOCALAPPDATA` 的 runner failure 分类、硬超时杀进程树且无残留。该 mock 验证工具为一次性本地脚本，未纳入仓库；自动化验证以 `npm test` 与上述 runner 集成测试为准。
 - DSH Job / MXC Job 生命周期实验：超时/取消终止 runner 与工作负载；直接杀 MXC runner 时 MXC Job 清理工作负载；强杀 DSH Job owner；breakaway 逃逸被拒；MXC 内部 timeout；未发现 `wxc-*`/`mxc-*` 持久守护进程或残留工作负载。
+- 额外手动核对（尚未加入自动化测试）：MXC 只读下 pwsh 为 `FullLanguage`、命名管道与管道 stdio 可用；`pwsh 7` 的 `-EncodedCommand` 错误/进度输出行为及 `-OutputFormat Text` 的影响，见 [MXC 接入与实现记录](docs/MXC-INTEGRATION.md)。
 - 真实模型路径、真实互联网、并发多容器、崩溃/启动窗口强杀与 UNC/符号链接路径未完整实测，见上文限制。
 
 ## 目录结构
@@ -195,6 +198,7 @@ npm test
 - [x] 校准 `denialSignatures`、`runnerFailureRules` 与 `enforcement: partial`；区分启动前失败与工作负载拒绝/退出。
 - [x] `describe()` 保持 `undefined`（受 DSH 封闭 runner 联合类型限制）。
 - [x] 添加单元/真实 MXC 集成测试、隔离临时 profile 的 DSH headless 端到端验证（离线 mock）、额外可写根、启动失败分类、超时/取消/清理验证。
+- [x] 评估 `pwsh -EncodedCommand` 专用处理；确认其输出格式/长度/5.1 回退代价后未采用，保留通用 Windows 命令行序列化。
 - [ ] MXC 专属 Config Schema（读取范围、额外只读根、网络、deny 列表、内部 timeout 等）；当前为固定决策实现。
 - [ ] 真实模型 key、真实互联网、并发容器、崩溃/启动窗口、UNC/符号链接/短路径的完整端到端矩阵。
 - [ ] DSH 上游提供 MXC runner 身份后再决定 `describe()` 返回值。

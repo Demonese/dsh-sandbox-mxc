@@ -135,6 +135,23 @@
 - DSH 现有“创建→Assign”窗口若被外部强杀，可能遗留挂起 target；非本插件引入。
 - PTY 路径（`node-pty`/`wxc-exec`）未使用；本实现固定继承 stdio。
 
+### 4.7 PowerShell 行为与 `-EncodedCommand` 评估
+
+DSH 的 pwsh 执行器固定用 `[executable, '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', ENCODING_PREAMBLE + command]` 启动，命令文本是单个 argv 元素。理论上可把最后一个参数改为 `-EncodedCommand <base64(UTF-16LE(script))>`，从而消除 PowerShell 脚本在 MXC 命令行里的引号转义。已评估但**未采用**，依据如下（本机 pwsh 7.6.11、Windows PowerShell 5.1.26100.10248）：
+
+| 检查 | 结果 |
+| --- | --- |
+| 输出/退出码/stdin | pwsh 7 的 `-EncodedCommand`（附加 `-OutputFormat Text`）与 `-Command` 在简单输出、`exit 7`、`throw`、`Write-Error`、语法错误、中文/emoji、stdin `$input`/`[Console]::In` 上观测一致（对象输出中的动态值除外） |
+| 错误/进度 stderr | pwsh 7 单用 `-EncodedCommand` 且 stderr 被管道捕获时，`throw`/`Write-Error`/`Write-Progress` 输出 `#< CLIXML ...>` 与 ANSI 转义，而非 `-Command` 的纯文本；附加 `-OutputFormat Text` 后测试用例恢复一致 |
+| Windows PowerShell 5.1 | 即使附加 `-OutputFormat Text`，`-EncodedCommand` 的 stderr 仍为 CLIXML；DSH 的 executable 解析在 pwsh 7 不可用时回退到 `powershell.exe` |
+| MXC 只读实测 | 附加 `-OutputFormat Text` 的 encoded `Set-Content` 写 workspace 被拒；stderr 为纯文本 `Set-Content: Access to the path ... is denied.`，文件未创建，可被 denial 签名匹配 |
+| 长度 | `-EncodedCommand` 要求 UTF-16LE 的标准 base64，约为脚本字符数的 2.67 倍；12,000 字符脚本约 32,000 字符 base64，再加可执行路径、固定参数与 preamble 即可能超过 32,766 上限；当前通用路径的脚本容量约为其 2–3 倍 |
+| 覆盖面 | 只适用于 pwsh 7 的该精确 argv 形状；其他 DSH 工具/任意 argv、runner 引导和 `powershell.exe` 回退仍需通用 `win32-command`；需要探测 argv、增加双路径与回退，并与 DSH argv 形状耦合 |
+
+结论：该方案能简化 pwsh 脚本这一项的转义，但无法删除通用序列化器，且引入 CLIXML、5.1 回退、长度回退和双路径测试成本；目前未发现通用序列化器在真实 MXC/DSH 下的保真问题，因此保留现有方案。若未来实现，应放在 runner 侧命令构建处（保持 `ConfinedArgv` 的 caller argv 形状），严格限制为 pwsh 7 精确匹配 + `-OutputFormat Text` + 超限时回退，并补齐 DSH 端到端回归。
+
+**PowerShell 语义与 DSH 提示的差异（手动实测，尚未自动化）**：MXC 只读下 `$ExecutionContext.SessionState.LanguageMode` 为 `FullLanguage`、`[math]::Sqrt(4)` 成功；Node 创建命名管道服务器成功；容器内 `spawnSync` 管道 stdio 捕获成功。DSH `pwsh` 工具描述仍称只读为 `ConstrainedLanguage`、两种受限模式都禁止命名管道/管道 stdio。这些是 ProcessContainer 与 ACL 受限令牌的语义差异，`-EncodedCommand` 不改变它们；文件与网络策略仍由 MXC 强制。
+
 ## 5. 实际映射与请求
 
 ### 5.1 DSH 模式映射
@@ -244,6 +261,8 @@ workspace-write:
 
 本机结果：55 项测试全部通过（55 pass / 0 fail / 0 skip，约 25 秒）。MXC 集成测试在非 BaseContainer 主机上跳过；host 检测位于 `test/support/mxc-host.mjs`，独立于被测 `t1.js`，避免因校验 bug 误跳过。
 
+另有 pwsh 7 / Windows PowerShell 5.1 与 MXC 只读模式的手动核对（包括 `-EncodedCommand` 与语言模式/命名管道），见 4.7；这些尚未纳入自动化测试。
+
 ### 7.2 隔离 DSH headless 端到端（离线 mock）
 
 环境：隔离 `DSH_HOME`、`headless` profile、`link:` 安装本 bundle；本地 mock Messages SSE 服务取代真实模型（注入 dummy `DEEPSEEK_API_KEY` 与 `DEEPSEEK_BASE_URL`）；未触碰 live profile。
@@ -275,6 +294,8 @@ workspace-write:
 - **`enforcement: partial`**：只读下容器 temp/profile 可写；`ALL_APPLICATION_PACKAGES` 隐式写 ACE 可能使宿主目录可写；未使用 `deniedPaths`。不满足“宿主绝对零写”。
 - **无 Config Schema**：网络、读取范围、deny、额外只读根、内部 timeout、额外根开关均固定；后续若需要最小权限/网络拒绝/deny 列表，需要重新设计配置与测试。
 - **额外根**：进程层授予与 DSH 提示文本不一致（DSH 需上游修正提示）；DSH 要求物理路径，短路径/符号链接被拒绝；UNC/长路径/junction 未完整验证。
+- **pwsh 语义与 DSH 提示不一致**：MXC 只读实测为 `FullLanguage`、命名管道与管道 stdio 可用，而 DSH `pwsh` 工具描述称只读为 `ConstrainedLanguage`、两种受限模式都禁止命名管道/管道 stdio。不要依赖该提示作为 MXC 下的安全边界。
+- **未采用 `pwsh -EncodedCommand` 专用路径**：可简化 pwsh 脚本参数转义，但需 `-OutputFormat Text` 避免 CLIXML、Windows PowerShell 5.1 仍输出 CLIXML、base64 膨胀约 2.67 倍且只覆盖 pwsh 7；通用 `win32-command` 仍需保留。评估细节见 4.7。
 - **temp**：每轮容器 profile 不跨调用保留；依赖固定 `%LOCALAPPDATA%` 或跨命令 temp 的工具需要验证。
 - **网络**：固定 allow-all；仅 loopback 验证；无 egress 过滤；真实互联网未测。
 - **`describe()` undefined**：DSH runner 身份缺失；UI/headless 不展示 `enforcement` 或 MXC 名称。
@@ -286,6 +307,7 @@ workspace-write:
 - 真实互联网、并发多容器压力、崩溃/启动窗口强杀、容器 profile 强杀后的清理边界。
 - UNC、映射网络驱动器、长路径、junction/reparse point、8.3 路径、非 `C:`/`D:` 盘符的完整矩阵。
 - 可写根内部创建符号链接/junction 指向外部后的写入行为（重解析点逃逸）未做专项验证；已覆盖的是额外根自身为 junction 时被拒绝。
+- pwsh 语言模式、命名管道/管道 stdio 与 `-EncodedCommand` 行为目前为手动核对；若未来尝试对齐 DSH 提示或采用专用路径，需要先补自动化测试与 DSH 端到端回归。
 - MXC SDK / DSH 升级回归（1.2.0 行为与 DSH seam 可能变化）。
 - PTY 与其他 backend（不在支持范围）。
 
@@ -300,6 +322,7 @@ workspace-write:
 5. `spawnWithExtendedOptions({stdio:'inherit'})`、退出码、dispose/Job 清理；`spawn` 拒绝语义。
 6. DSH runner failure/denial 分类与 `describe()`/headless JSON 呈现。
 7. 全部单元/集成测试与隔离 headless 端到端（含 `--add-dir`、缺失环境变量、硬超时）。
+8. pwsh 语言模式、命名管道/管道 stdio 与 DSH `pwsh` 提示文本是否仍然不一致；若引入 `-EncodedCommand`，重验 CLIXML/`-OutputFormat Text`、5.1 回退与长度上限。
 
 ## 9. 参考与调研来源
 
