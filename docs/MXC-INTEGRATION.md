@@ -1,6 +1,6 @@
 # MXC 接入与实现记录（MXC 1.2.0 / BaseContainer T1）
 
-> **状态：已实现并验证。** 本仓库的 provider 与 runner 已通过单元测试、真实 MXC 集成测试、隔离 DSH headless profile 端到端验证（离线 mock Messages 服务）以及超时/取消/清理实验。本文记录设计决策、MXC 1.2.0 实测事实、实际映射、验证证据与未覆盖项。实现结构见 [架构与实现](ARCHITECTURE.md)，使用说明见 [README](../README.md)。
+> **状态：已实现并验证。** 本仓库的 provider 与 runner 已通过 103 项自动化测试（单元、假 SDK 失败分类、真实 MXC 集成、三并发与直接终止清理）、隔离 DSH headless profile 端到端验证（离线 mock Messages 服务）以及超时/取消/清理实验。本文记录设计决策、MXC 1.2.0 实测事实、实际映射、验证证据与未覆盖项。实现结构见 [架构与实现](ARCHITECTURE.md)，使用说明见 [README](../README.md)。
 
 验证对象：`@microsoft/mxc-sdk@1.2.0`、本地 MXC checkout `D:\Project\sandbox\mxc`（tag `v1.2.0`，commit `d666552e`）、DSH `0.3.0-rc.3`、Windows 11 26H2 build `26300.10248`、Node `v26.15.0`。除非特别说明，本文“实测”均指在本机真实运行 MXC/DSH 的结果；本轮 DSH 端到端使用离线 mock 模型，未使用真实模型 key。
 
@@ -9,8 +9,8 @@
 1. **只支持 ProcessContainer + BaseContainer（T1）**：provider 与 runner 都强制校验；不支持 T2/T3（AppContainer BFS / DACL）或其他 backend；不降级、不回退、不执行未受限原始 argv。
 2. **已实现完整链路**：DSH `SandboxPolicy` → provider 策略映射 → runner argv → runner 重新校验/构建 `ContainerRequest` → 请求级 `probe()` → `spawnWithExtendedOptions({ stdio: 'inherit' })` → 退出码转发。启动前失败使用 `mxc-runner: ` + 127；已启动后的失败不使用该前缀。
 3. **已确认决策**：ambient 读、固定 allow-all 网络、接受只读 temp/`ALL_APPLICATION_PACKAGES` 例外并报告 `enforcement: partial`、进程层遵守 `additionalWritableRoots`、接受 PSEC 每轮容器 temp。详见第 2 节。
-4. **实际验证**：`npm test` 全绿；隔离 DSH headless 中验证了 workspace-write/read-only、额外根、写拒绝分类、缺失环境变量的 `SANDBOX_UNAVAILABLE` 分类、硬超时杀工作负载树；DSH Job 与 MXC Job 双层清理、强杀、逃逸尝试与 MXC 内部 timeout 均已实测。
-5. **仍未实现/未覆盖**：MXC 专属 Config Schema、额外只读根/deny 列表/网络配置、`describe()` 自定义 runner 身份、真实模型 key、真实互联网、并发压力、崩溃/启动窗口强杀、UNC/junction/长路径矩阵。见第 8、9 节。
+4. **实际验证**：`npm test` 全绿（103 pass / 0 fail / 0 skip）；隔离 DSH headless 中验证了 workspace-write/read-only、额外根、写拒绝分类、缺失环境变量的 `SANDBOX_UNAVAILABLE` 分类、硬超时杀工作负载树；DSH Job 与 MXC Job 双层清理、强杀、逃逸尝试与 MXC 内部 timeout 均已实测。自动化还覆盖并发冷启动合并（single-flight）host 校验、三并发 profile 隔离、直接终止 runner 后的清理、特殊退出码/cwd/env/argv、UNC fail closed 与 UI 能力校验。
+5. **仍未实现/未覆盖**：MXC 专属 Config Schema、额外只读根/deny 列表/网络配置、`describe()` 自定义 runner 身份、真实模型 key、真实互联网、映射网络驱动器/`\\?\Volume{GUID}`/长路径、崩溃/启动窗口强杀、真实 OS 控制台信号与 DSH Job 超时自动化。见第 8、9 节。
 
 ## 2. 决策记录
 
@@ -39,8 +39,9 @@
 ### 3.1 MXC 1.2.0 的本机事实
 
 - `getPlatformSupport()`：`isSupported: true`、`availableMethods` 含 `processcontainer` / `isolation_session` / `hyperlight` / `wslc`、`isolationTier: 'base-container'`。
-- `getAvailableBackends()`：本机只有 `processcontainer` 报告 `tier: 'base-container'`；其 capabilities 含 `ingressHostLoopbackAllow` 等。
-- `probe(request)`：对显式 `containment: { type: 'processcontainer' }` 的请求返回 `tier: 'base-container'`、`needsDaclAugmentation: false`、`baseContainerApiPresent: true`、`baseContainerSupportsIngressHostLoopbackAllow: true`、`warnings: []`。
+- `getPlatformSupport().uiCapabilities`：10 项 UI 限制能力（clipboard 读写、输入注入、IME、外部 UI 对象、全局 UI 命名空间、桌面切换、注销/关机、系统参数、显示设置）全部为 `true`；`isolationWarnings` 缺失（probe 无 warning）。
+- `getAvailableBackends()`：本机只有 `processcontainer` 报告 `tier: 'base-container'`；其 capabilities 含 `ingressHostLoopbackAllow` 等，warnings 为空。
+- `probe(request)`：对显式 `containment: { type: 'processcontainer' }` 的请求返回 `tier: 'base-container'`、`needsDaclAugmentation: false`、`baseContainerApiPresent: true`、`baseContainerSupportsIngressHostLoopbackAllow: true`、`uiCapabilities` 全部为 true、`warnings: []`。
 - SDK 1.2.0 没有 AppContainer/BFS 或 host-DACL fallback 路径；但本插件仍显式校验 tier 与 `needsDaclAugmentation`，防止未来版本或主机差异造成静默降级。
 - 必须显式传 `containment: { type: 'processcontainer' }`；不要使用抽象 `process` 或 `wslc`/`isolation_session`/`hyperlight`/`microvm`/`windows_sandbox`。
 
@@ -49,8 +50,9 @@
 **Provider（`src/provider.js` + `src/t1.js`）**：首次调用时动态加载 SDK，校验平台支持与 backend 发现：
 
 - `process.platform === 'win32'`；
-- `getPlatformSupport()`：`isSupported === true`、`availableMethods` 含 `processcontainer`、`isolationTier === 'base-container'`；
-- `getAvailableBackends()`：存在 `backend === 'processcontainer'`，其 `tier === 'base-container'`、`capabilities` 含 `ingressHostLoopbackAllow`；
+- `getPlatformSupport()`：`isSupported === true`、`availableMethods` 含 `processcontainer`、`isolationTier === 'base-container'`、10 项 `uiCapabilities` 全部为 `true`；
+- `getAvailableBackends()`：至少一个 `backend === 'processcontainer'`，且**每个** `processcontainer` 条目的 `tier === 'base-container'`、`capabilities` 含 `ingressHostLoopbackAllow`（重复/混合的坏条目也会拒绝）；
+- `PlatformSupport.isolationWarnings` 仅作可选能力诊断，不阻断；T1 事实与 10 项 UI 能力已显式校验。当前 MXC 的 probe warning 只来自 identity-less loopback proxy 查询失败，该可选能力不在批准策略内；若未来 SDK 用 warnings 表达 tier 降级，需升级时复核；
 - 任何异常/缺失都抛 `SandboxUnavailableError`（`SANDBOX_UNAVAILABLE`），不返回 argv。
 
 **Runner（`runner.js`）**：每次启动前对实际 `ContainerRequest` 调用 `probe()`，校验：
@@ -58,15 +60,17 @@
 - `error` 缺失；`tier === 'base-container'`；`needsDaclAugmentation === false`；
 - `probes.baseContainerApiPresent === true`；
 - `probes.baseContainerSupportsIngressHostLoopbackAllow === true`（因为固定请求使用 `ingress.hostLoopback: 'allow'`）。
+- `probes.uiCapabilities` 存在且 10 项全部为 `true`（固定 `ui: { disable: false }` 依赖其余字段默认拒绝）。
 
 失败在启动前转为 `mxc-runner: ` + 127。Runner 请求固定为 `processcontainer`，因此不存在“抽象 backend 被解析成其他 backend”的路径。
 
-**为什么 runner 不再重复 host 发现**：MXC 的 `getPlatformSupport()`/`getAvailableBackends()` 在本机每次约 2–4 秒；若 provider 与 runner 都执行，每条命令会额外增加约 8 秒。实际实现中 provider 缓存成功 host 校验（仅成功，进程级），runner 只做毫秒级请求 probe；请求 probe 直接反映本次工作负载将获得的 tier/DACL/API/loopback 事实，主机变化时仍会 fail closed。失败不被缓存，后续仍会重试并拒绝。
+**为什么 runner 不再重复 host 发现**：MXC 的 `getPlatformSupport()`/`getAvailableBackends()` 在本机每次约 2–4 秒；若 provider 与 runner 都执行，每条命令会额外增加约 8 秒。实际实现中 provider 缓存成功 host 校验（仅成功，进程级），并合并并发冷启动（single-flight）：3 个并发冷调用实测约 7.6 秒，修复前约 19.1 秒；单个调用方 abort 不会取消共享校验，各调用方仍在共享结果后检查自己的 signal。runner 只做毫秒级请求 probe；请求 probe 直接反映本次工作负载将获得的 tier/DACL/API/loopback/UI 事实，主机变化时仍会 fail closed。失败不被缓存，后续仍会重试并拒绝。
 
 ### 3.3 启动失败与工作负载失败的区分
 
 - **启动前**：CLI/payload 非法、策略/路径/环境校验失败、probe 不满足 T1、SDK 加载失败、MXC spawn 拒绝（例如 `CreateProcessW` 找不到可执行文件）→ `mxc-runner: <单行详情>`、退出 127。
-- **启动后**：`wait`/`kill` 等生命周期错误 → `mxc: workload lifecycle error: <detail>`、退出 1，不带启动失败前缀。
+- **启动前（新增拒绝条件）**：UNC workspace/写根/cwd、空或纯空白的 `SystemRoot`/`LOCALAPPDATA`、以及调用方 argv 合法但完整 wrapper 命令行超过 32766 字符的情况，都在启动前被拒绝。wrapper 长度在 provider 的 host 校验之前检查，避免付出 MXC probe 代价后只在 DSH spawn 报 `ENAMETOOLONG`。
+- **启动后**：`wait`/`kill`/`dispose` 等生命周期错误，或 `wait()` 返回非对象/非整数 `exitCode` → `mxc: workload lifecycle error: <detail>`、退出 1，不带启动失败前缀；不再把无效 wait 结果静默当成退出 0。
 - 工作负载正常退出码（包括工作负载自己退出 127、负值/Windows 状态码）原样转发；DSH 只在非零退出且 stderr 含前缀时认定 runner failure。实测工作负载退出 127、退出 7 均未被误判。
 - `errorDetail()` 将错误折叠为单行、优先保留 `code`、上限 512 字符，避免原生多行诊断破坏行协议。MXC 的启动错误可能包含路径等诊断；DSH 会将其归入 `SANDBOX_UNAVAILABLE` 详情。
 - 启动失败后不启动工作负载；`probe` 与请求构造均在 spawn 之前；MXC 在 spawn 返回失败时不产生可运行工作负载（本机缺失可执行文件测试返回 127 且无 stdout/工作负载输出）。
@@ -78,11 +82,15 @@
 - MXC `ui` 默认全拒绝（Win32k 禁用）会导致 `node.exe`、`pwsh.exe`、.NET 程序以 `0xC0000142`（`STATUS_DLL_INIT_FAILED`）退出。
 - 本机实测：`ui: { disable: false }` 下 `node.exe`、`cmd.exe`、`pwsh.exe`、.NET 均可启动；clipboard/input injection 保持默认拒绝。
 - 因此请求固定 `ui: { disable: false }`；这是 DSH shell 可工作的硬性前提，也是用户确认的安全取舍。
+- `ui: { disable: false }` 下其余字段依赖 MXC 的 default-deny（clipboard `none`、injection/ime `false`、isolation `container`、desktopSystemControl `false`、systemSettings `none`）；本机 host 将对应的 10 项 `uiCapabilities` 全部报告为可强制。provider 与 runner 均要求这 10 项为 true，host 无法保证默认拒绝 UI 姿态时 fail closed。
+- probe warning 在本机为空；当前 MXC 源码中的 probe warning 仅来自 identity-less loopback proxy 查询失败，属于本策略未使用的可选能力。告警作为操作诊断保留，不替代显式 T1/UI 校验。
 
 ### 4.2 文件系统
 
 - `readonlyPaths` 的本地卷根（如 `C:\`、`D:\`）会级联授予后代读取；`readwritePaths` 的卷根**不**级联授予写入。
 - 只读模式下写 workspace/其他未授权位置失败；`workspace-write` 下 workspace 与额外根可写，外部写失败。
+- workspace、写根或 cwd 为 UNC/网络路径（普通 `\\server\share`、`//server/share`、扩展 `\\?\UNC\...`，大小写不敏感）时本插件直接拒绝（fail closed）；解析到 UNC 的目录符号链接同样拒绝。原先对 `\\localhost\C$` 子目录的“尽量加入只读根”行为已移除，因为 MXC/CMD 的报错不匹配 denial 签名且不能可靠保证语义。
+- 额外根自身是 junction/符号链接时由 DSH 拒绝；可写根内部再创建指向外部的链接后的写入行为未做专项逃逸验证（见 8.2）。
 - `ALL_APPLICATION_PACKAGES` 的隐式写 ACE 可绕过显式只读策略（给目录授予该 ACE 后，即使 `readwritePaths: []` 也可写）；`deniedPaths` 可覆盖它，但本版本不使用 `deniedPaths`。因此 `enforcement: partial` 是诚实结论。
 - 本机 `cmd.exe` 的本地化拒绝文本可能不匹配英文 denial 签名；Node/PowerShell 的英文 `Access to the path ... is denied` 可匹配。这与内置 Windows backend 的方言限制类似。
 - DSH 传入的 `--add-dir`/额外根必须是物理目录路径；8.3 短路径或符号链接在 DSH 层被拒绝（本机 `--add-dir` 短路径返回 `SandboxInvalidRootError`），本插件也会校验写根的物理路径一致性。
@@ -92,8 +100,9 @@
 - 每次 MXC 运行由 PSEC 把 `TEMP`、`TMP`、`LOCALAPPDATA` 重定向到每轮容器 profile：
   `%LOCALAPPDATA%\Packages\sandbox.{GUID}\AC`，temp 在其 `\AC\Temp`。
 - 调用方传入的 `TEMP`/`TMP` 不生效；容器 temp/profile 即使 `readwritePaths: []` 仍可写。
-- 正常退出后该 profile 目录被清理（本机验证：退出后 `TEMP`/`LOCALAPPDATA` 路径均不存在、`Packages` 下无新增条目）。
+- 正常退出后该 profile 目录被清理（自动化断言退出后 `TEMP`/`LOCALAPPDATA` 路径均不存在）。直接终止 runner 后也断言工作负载心跳停止且 profile/temp 被清理；三并发工作负载获得 3 个不同 profile。
 - 环境需包含 `SYSTEMROOT` 与 `LOCALAPPDATA`（MXC 文档要求）；本机 `process.env` 的键名为 `SystemRoot`、`LOCALAPPDATA`，MXC 大小写不敏感接受。runner 大小写不敏感校验并原样转发。
+- 必填变量存在但为空/纯空白（例如 `LOCALAPPDATA=''` 或 `'   '`）时 runner 明确以 `environment variable <NAME> must not be empty` 拒绝（127）；缺失时仍报 `environment is missing required MXC variable <NAME>`。`SystemRoot` 缺失/为空分支只能单测/假 SDK 覆盖：Node v26 会重注入 `SYSTEMROOT`，空/缺失时 node.exe 自身先以 134 崩溃，无法从外部构造真实 runner 场景。
 - 不把宿主 temp 或 `getTemporaryFilesPolicy()` 返回目录加入 `readwritePaths`；不尝试让 `TEMP` 指回 DSH 私有 temp。
 
 ### 4.4 网络
@@ -107,6 +116,7 @@
 - `spawnWithExtendedOptions(request, { stdio: 'inherit' })` 走进程内原生 FFI（`mxc_spawn_extended_json`），不是外部 `wxc-exec.exe`；继承 stdout/stderr，`wait()` 返回 `{ exitCode, timedOut }`。
 - 父 Node 默认不会因 `wait()` 的退出码退出；runner 显式设置 `process.exitCode`，并在 `finally` 中 `dispose()`。
 - 负的 Windows 状态码可由 MXC `wait()` 返回；runner 直接写入 `process.exitCode`。Windows 父进程最终观察到无符号 32 位值（例如工作负载 `process.exit(-1073741502)` 经 runner 后父进程看到 `3221225794`/`0xC0000142`）。
+- 自动化测试已将工作负载退出 `0xC0000142`、`-1`、`0x100000007` 与直接 Node 子进程的父进程观察值逐一对照；`wait()` 返回非对象或非整数 `exitCode` 时按生命周期错误退出 1，而不是静默退出 0。
 - 不传 `timeoutMs`；DSH `pwsh` 工具默认会在超时后把长命令转入后台继续运行，插件内部超时会与此冲突。硬超时/取消由 DSH Job 终止；MXC 自身 timeout 在独立实验中能杀整棵进程树。
 
 ### 4.6 生命周期
@@ -124,6 +134,7 @@
 | 逃逸尝试 | 工作负载内 `CreateProcessW(CREATE_BREAKAWAY_FROM_JOB)` | 失败，Win32 error 5（ACCESS_DENIED）；无子进程 |
 | MXC 自身 timeout | `timeoutMs: 1200`，工作负载 12 秒 | 约 1.3 秒返回 `timedOut: true`，工作负载被清理 |
 | 正常退出 | 1.5 秒工作负载 | 正常完成；Job active=0；容器 profile 被清理 |
+| 直接杀 MXC runner（自动化） | `child.kill()` 终止 runner | 工作负载心跳停止；容器 temp/profile 清理；断言 runner 非正常退出 |
 
 未观察到 `wxc-*`/`mxc-*` 持久守护进程；MXC 进程树只有 runner、工作负载与其 `conhost.exe`。
 
@@ -132,7 +143,9 @@
 - DSH Job 允许 breakaway；不可逃逸当前依赖 MXC 自己的 Job。若未来 MXC 路径不再创建 Job，需要重新评估。
 - DSH `WindowsJobOwner` 在 grace 后的第二次 `SIGKILL` 对 Job owner 是 no-op；私有 runner 卡死时 DSH 没有额外的强杀路径（仅 IPC 失败路径强杀）。本轮 terminate 路径迅速，未观察到问题。
 - 强杀会跳过 MXC 的优雅 teardown（审计/捕获/代理/防火墙清理等）；受测路径计数为 0 且无残留，但不构成崩溃清理保证。
+- runner 的信号自动化测试用 fake SDK 的 `process.emit('SIGINT')` 模拟，不代表真实 OS 控制台信号；真实 Ctrl+C 与 DSH Job 超时/取消路径目前为手动/headless 实验。
 - DSH 现有“创建→Assign”窗口若被外部强杀，可能遗留挂起 target；非本插件引入。
+- SDK 契约假设：`spawnWithExtendedOptions` 拒绝代表工作负载未启动/已清除。若 SDK 在原生进程已创建后（如 `MxcProcess` 构造失败）抛错，runner 无句柄可用，仍归类为启动失败；SDK 会异步释放 driver。该边界未在真实主机观察到。
 - PTY 路径（`node-pty`/`wxc-exec`）未使用；本实现固定继承 stdio。
 
 ### 4.7 PowerShell 行为与 `-EncodedCommand` 评估
@@ -168,8 +181,8 @@ workspace-write:
 ```
 
 - runner 构建请求时，如果 cwd 未被任何读写根覆盖，则加入 `readonlyPaths`；cwd 必须存在且为物理目录。
-- `workspace-write` 下 workspace 或额外根为卷根 → `SandboxInvalidRootError`，不启动；额外根缺失/非目录/符号链接由 DSH `workspaceWritableRoots` 拒绝。
-- `read-only` 下 workspace 若非完全限定路径 → `SandboxInvalidRootError`；不存在时不会被加入只读根，但 cwd 补齐仍会生效（正常 DSH 调用 cwd 存在）。
+- workspace、写根或 cwd 为 UNC/网络路径（含扩展 UNC、大小写变体、解析到 UNC 的目录符号链接）→ 启动前拒绝，不启动；`workspace-write` 下 workspace 或额外根为卷根 → `SandboxInvalidRootError`；额外根缺失/非目录/符号链接由 DSH `workspaceWritableRoots` 拒绝。
+- `read-only` 下 workspace 若非完全限定路径 → `SandboxInvalidRootError`；按设计接受缺失或卷根 workspace（不加入只读根），但解析到 UNC 时拒绝；cwd 补齐仍会生效（正常 DSH 调用 cwd 存在）。
 - `readwritePaths` 必须是物理路径；runner 重新检查存在性、目录类型与非卷根。
 - ambient 本地盘符根由 `A:\`–`Z:\` 中实际存在且为目录的根组成；本机为 `C:\`、`D:\`。未映射的网络位置不被枚举为盘符根。
 
@@ -196,8 +209,8 @@ workspace-write:
 
 - 省略 `deniedPaths`、`timeoutMs`、`containerName`、learning/capture 选项、PTY 相关选项；不传旧版 fallback/experimental 参数。
 - `clearPolicyOnExit` 使用 MXC 默认（正常退出清理每轮 profile）。
-- `command` 由 `src/win32-command.js` 按 MS C runtime/`CommandLineToArgvW` 规则构造；不隐式包 `cmd.exe /c`。总命令行长度上限 32766 字符，超限在 provider/runner 启动前拒绝。
-- 环境过滤 `undefined`、拒绝非字符串/空 key/NUL；完整转发键名（如 `SystemRoot`）。`LOCALAPPDATA` 由 PSEC 覆盖为容器 profile。
+- `command` 由 `src/win32-command.js` 按 MS C runtime/`CommandLineToArgvW` 规则构造；不隐式包 `cmd.exe /c`。总命令行长度上限 32766 字符；provider 同时校验调用方 argv 与**完整 wrapper 命令行**（node + runner.js + `--policy <base64url>` + caller argv），因此实际 caller 预算小于 32766；超限在 host 校验/启动前拒绝，不会等到 DSH spawn 报 `ENAMETOOLONG`。payload 最大 JSON 16384 字节，单是 base64url 编码就可能约 21.9k 字符，这是可用 caller 预算的主要开销来源。
+- 环境过滤 `undefined`、拒绝非字符串/空 key/NUL；完整转发键名（如 `SystemRoot`）。`LOCALAPPDATA` 由 PSEC 覆盖为容器 profile；`SystemRoot`/`LOCALAPPDATA` 要求存在且非空/非纯空白。
 
 ### 5.3 请求示例（runner 实际生成）
 
@@ -221,12 +234,12 @@ workspace-write:
 | 文件 | 职责 |
 | --- | --- |
 | `index.js` | 导出 `MxcSandboxProvider` 默认/命名导出 |
-| `src/provider.js` | `confine()`：映射、argv 校验、host T1 校验与成功缓存、返回 runner argv/执行事实 |
+| `src/provider.js` | `confine()`：映射、argv/完整 wrapper 校验、single-flight host T1 校验与成功缓存、返回 runner argv/执行事实 |
 | `src/policy.js` | DSH `SandboxPolicy` → runner payload；ambient 盘符根、workspace/额外根、卷根拒绝 |
 | `src/runner-policy.js` | payload v1 schema、base64url 编解码、大小上限、模式不变量 |
 | `src/runner-cli.js` | 严格解析 `--policy <payload> -- <argv...>` |
 | `src/runner-request.js` | runner 侧 `ContainerRequest`：cwd、写路径物理校验、环境、UI/网络、命令序列化 |
-| `src/t1.js` | `assertPlatformSupport`、`assertAvailableBackends`、`assertRequestProbe`、SDK 加载、host/request 预检 |
+| `src/t1.js` | `assertPlatformSupport`、`assertAvailableBackends`、`assertRequestProbe`（含全部 UI 能力）、SDK 加载、host/request 预检 |
 | `src/paths.js` | Windows 完全限定路径、卷根、覆盖判断、去重、盘符枚举、现有目录 canonical 化 |
 | `src/win32-command.js` | Windows 命令行精确序列化与长度/NUL/形状校验 |
 | `src/contract.js` | 127/前缀、denial 签名、runner failure 规则、`partial` |
@@ -236,30 +249,35 @@ workspace-write:
 关键细节：
 
 - **payload 上限**：JSON ≤ 16384 字节；编码长度设上限；未知字段丢弃，路径去重；`read-only` 禁止写根，`workspace-write` 至少一个写根且包含 workspaceRoot，写根不得为卷根。
-- **路径策略**：`isAbsoluteWindowsPath` 要求完全限定卷根（拒绝 `\foo`、`C:foo`）；`isWindowsVolumeRoot` 识别盘符根与 UNC share 根；`canonicalizeExistingDirectory` 解析物理目录并拒绝文件/缺失。
-- **provider 校验先于 MXC**：argv 形状/长度、策略、卷根与非法额外根在 host 发现之前拒绝；host 发现失败包装为 `SANDBOX_UNAVAILABLE`；abort 通过 `signal.throwIfAborted()` 优先传播。
-- **host 校验缓存**：进程级模块变量，仅缓存成功；失败不缓存；见 3.2。
+- **路径策略**：`isAbsoluteWindowsPath` 要求完全限定卷根（拒绝 `\foo`、`C:foo`）；`isDeviceNamespacePath` 拒绝 `\\.\`、`\\?\GLOBALROOT\`、`\\?\PIPE\`、`\\?\C:` 等设备命名空间，但保留 `\\?\C:\...` 本地扩展路径与 `Volume{GUID}`；`isUncWindowsPath` 统一识别普通/扩展 UNC（大小写不敏感，含 `//server/share`）并与本地盘符区分；`isWindowsVolumeRoot` 识别盘符根与扩展 UNC 根；`canonicalizeExistingDirectory` 解析物理目录并拒绝文件/缺失。
+- **provider 校验先于 MXC**：argv 形状/长度、策略、卷根、UNC 与非法额外根在 host 发现之前拒绝；完整 wrapper 超限也在 host 校验前拒绝；host 发现失败包装为 `SANDBOX_UNAVAILABLE`；abort 通过 `signal.throwIfAborted()` 优先传播。
+- **host 校验缓存**：进程级模块变量，仅缓存成功；失败不缓存；并发冷启动共享在途 Promise（single-flight），每个调用方保留自己的 abort 检查；见 3.2。
 - **runner 启动前失败分类**：`errorDetail` 生成单行；stderr 恰好一行；工作负载绝不启动。
-- **信号处理**：`SIGINT`/`SIGTERM`/`SIGBREAK` → `handle.kill()`；`finally` 移除监听器并 `dispose()`。DSH 正常终止直接杀 Job，不依赖这些处理器。
+- **信号处理**：`SIGINT`/`SIGTERM`/`SIGBREAK` → `handle.kill()`；`finally` 移除监听器并 `dispose()`。DSH 正常终止直接杀 Job，不依赖这些处理器。自动化信号测试为 fake SDK 的进程内模拟；真实控制台信号未自动化。
 - **不自行清理进程树**：不使用 `detached`、`taskkill` 或 breakaway 子进程；依赖 DSH Job + MXC Job。不存在持久容器/daemon 状态。
-- **性能**：host 发现约 2–4 秒/次，仅在 provider 首次调用发生；请求 probe 约数毫秒；MXC 容器启动约 0.2–0.5 秒（本机）。真实 DSH headless 首个受限命令在优化前约 16.7 秒，优化后整轮（含 DSH 启动与 mock）约 10.6–11.1 秒。
+- **性能**：host 发现约 2–4 秒/次，仅在 provider 首次调用发生；并发冷启动共享一次在途校验（3 并发冷调用实测约 7.6 秒，修复前约 19.1 秒）；请求 probe 约数毫秒；MXC 容器启动约 0.2–0.5 秒（本机）。真实 DSH headless 首个受限命令在优化前约 16.7 秒，优化后整轮（含 DSH 启动与 mock）约 10.6–11.1 秒。
 
 ## 7. 验证证据
 
 ### 7.1 自动化测试
 
-`npm test`（`node --test --test-concurrency=1 "test/*.test.mjs"`，需 `DSH_INSTALL_DIR`；串行运行 MXC 测试）覆盖：
+`npm test`（`node --test --test-concurrency=1 "test/*.test.mjs"`；串行运行 MXC 测试）覆盖：
 
 - 清单 / 版本 / 平台 / LF / 语法 / locale / 文档存在性；
-- `win32-command`（空格、引号、空参数、尾随反斜杠、嵌引号、tab/换行、长度上限、非法 argv）；
-- `paths`（完全限定路径、卷根、UNC、大小写/边界覆盖、去重、现有目录 canonical 化、盘符枚举）；
-- `t1`（host 支持与 backend tier/capability、request probe 的每种拒绝、异常包装、单行错误）；
-- `runner-policy` / `runner-cli`（schema、模式不变量、卷根、大小上限、严格 CLI）；
-- `runner-request`（固定 UI/网络/containment、读写根映射、cwd 补齐、环境要求/非法值、写路径物理校验）；
-- `provider`（注册、`describe()` undefined、payload 映射、额外根、卷根/缺失/相对/符号链接/无效 argv/abort 拒绝、DSH runner failure 分类、provider→runner roundtrip）；
-- `runner` 真实 MXC 集成（启动前失败无工作负载、退出码 7/127、缺失可执行文件启动失败、read-only 写拒绝/读允许/容器 temp、workspace-write 工作区与额外根/外部拒绝、argv 往返、loopback 网络、cmd、PowerShell）。
+- `errors` 与 `win32-command`（错误单行限长、空格、引号、空参数、尾随反斜杠、嵌引号、tab/换行、Unicode 代理对、长度上限、非法 argv、shell 元字符、fuzz 语料）；
+- `paths`（完全限定路径、设备命名空间、卷根、普通/扩展/混合大小写 UNC、大小写/边界覆盖、去重、现有目录 canonical 化与 junction、盘符枚举）；
+- `t1`（host 支持与 backend tier/capability、所有 processcontainer 条目、10 项 UI 能力、warnings 不阻断、request probe 的每种拒绝、异常包装、单行错误）；
+- `runner-policy` / `runner-cli`（schema、模式不变量、卷根、UNC、大小写上限、严格 CLI、稀疏 argv）；
+- `runner-request`（固定 UI/网络/containment、读写根映射、cwd 补齐、环境要求/空值/特殊字符、UNC/设备 cwd、写路径物理校验、解析到 UNC 的 symlink cwd）；
+- `provider`（注册、`describe()` undefined、payload 映射、额外根、卷根/缺失/相对/符号链接/UNC/解析到 UNC 的 symlink/无效 argv/abort 拒绝、deny 实际 EPERM/EACCES、DSH runner failure 分类、provider→runner roundtrip）；
+- 假 SDK 失败分类：provider 的 host/backend/UI/import 失败、成功缓存与失败重试、并发合并、在途 abort、完整 wrapper 超限；runner 的 wait/dispose/spawn/probe/UI capability/import/不完整 SDK/空必填环境/UNC payload、模拟信号与非法 wait 结果；
+- `runner` 真实 MXC 集成（启动前失败无工作负载、退出码 7/127/0xC0000142/-1/0x100000007、缺失可执行文件启动失败、read-only 写拒绝/读允许/容器 temp、workspace-write 工作区与额外根/外部拒绝、特殊 workspace/cwd、argv/env 精确往返、loopback 网络、三并发 profile 隔离、直接终止清理、cmd、PowerShell）。
 
-本机结果：55 项测试全部通过（55 pass / 0 fail / 0 skip，约 25 秒）。MXC 集成测试在非 BaseContainer 主机上跳过；host 检测位于 `test/support/mxc-host.mjs`，独立于被测 `t1.js`，避免因校验 bug 误跳过。
+本机结果：**103 项测试全部通过（103 pass / 0 fail / 0 skip，正常约 46–49 秒）**。MXC 集成测试在非 BaseContainer 主机上跳过；host 检测位于 `test/support/mxc-host.mjs`，独立于被测 `t1.js`，避免因校验 bug 误跳过，并要求所有 processcontainer 条目、loopback 与全部 UI 能力。
+
+测试的 DSH peer 解析优先使用 `DSH_INSTALL_DIR` 指向的安装（本机 `0.3.0-rc.3`），未设置时回退到仓库 devDependencies（`dsh-sandbox@0.3.0-rc.4`），避免 provider/policy 测试静默跳过；provider/policy/provider-failure 两种 peer 组合均通过。`rc.1`/`rc.2` 未运行。
+
+覆盖率（`node --test --experimental-test-coverage --test-concurrency=1 "test/*.test.mjs"`）：全文件 **99.71% 行 / 98.28% 分支 / 100% 函数**；未覆盖行只有 `paths.js` 的 realpath 后 stat 竞争与 `runner-policy.js` 的不可达 Buffer 解码 catch，分支缺口主要在 `runner.js`（81.82%）、`errors.js`（94.12%）、`paths.js`（97.26%）与 `runner-policy.js`（98.04%）。覆盖率模式会向 Node 子进程注入 `NODE_V8_COVERAGE`；测试仅在此时忽略受限工作负载无法写宿主 coverage 目录产生的 stderr 噪声，其余 stderr 仍逐字断言。
 
 另有 pwsh 7 / Windows PowerShell 5.1 与 MXC 只读模式的手动核对（包括 `-EncodedCommand` 与语言模式/命名管道），见 4.7；这些尚未纳入自动化测试。
 
@@ -293,35 +311,40 @@ workspace-write:
 - **ambient 读**：只读模式可读取当前用户可读的本地卷内容；不是读隔离，也未做额外只读根配置。
 - **`enforcement: partial`**：只读下容器 temp/profile 可写；`ALL_APPLICATION_PACKAGES` 隐式写 ACE 可能使宿主目录可写；未使用 `deniedPaths`。不满足“宿主绝对零写”。
 - **无 Config Schema**：网络、读取范围、deny、额外只读根、内部 timeout、额外根开关均固定；后续若需要最小权限/网络拒绝/deny 列表，需要重新设计配置与测试。
-- **额外根**：进程层授予与 DSH 提示文本不一致（DSH 需上游修正提示）；DSH 要求物理路径，短路径/符号链接被拒绝；UNC/长路径/junction 未完整验证。
+- **额外根**：进程层授予与 DSH 提示文本不一致（DSH 需上游修正提示）；DSH 要求物理路径，短路径/符号链接被拒绝；UNC/网络路径已 fail closed 并自动化覆盖，映射网络驱动器、`\\?\Volume{GUID}` 与长路径未完整验证。
 - **pwsh 语义与 DSH 提示不一致**：MXC 只读实测为 `FullLanguage`、命名管道与管道 stdio 可用，而 DSH `pwsh` 工具描述称只读为 `ConstrainedLanguage`、两种受限模式都禁止命名管道/管道 stdio。不要依赖该提示作为 MXC 下的安全边界。
 - **未采用 `pwsh -EncodedCommand` 专用路径**：可简化 pwsh 脚本参数转义，但需 `-OutputFormat Text` 避免 CLIXML、Windows PowerShell 5.1 仍输出 CLIXML、base64 膨胀约 2.67 倍且只覆盖 pwsh 7；通用 `win32-command` 仍需保留。评估细节见 4.7。
 - **temp**：每轮容器 profile 不跨调用保留；依赖固定 `%LOCALAPPDATA%` 或跨命令 temp 的工具需要验证。
 - **网络**：固定 allow-all；仅 loopback 验证；无 egress 过滤；真实互联网未测。
 - **`describe()` undefined**：DSH runner 身份缺失；UI/headless 不展示 `enforcement` 或 MXC 名称。
 - **错误文本**：单行限长 512 字符，MXC 启动错误可能含路径/原生诊断；不结构化透传 details。`cmd.exe` 本地化拒绝文本可能无法被英文签名匹配。
+- **UI 能力与 warnings**：host 必须报告 10 项 UI 能力全为 true；probe/isolation/backend warnings 当前只涉及可选 proxy 能力，故不阻断启动；若 SDK 升级后用 warnings 表达 tier 降级，需要重新评估为拒绝。真实 OS 控制台信号未自动化（fake 信号模拟）；DSH Job 超时/取消自动化未纳入 `npm test`。
+- **DSH 版本范围**：声明 `>=0.3.0-rc.1`；已运行 rc.3 CLI peer 与 rc.4 devDependency peer，`rc.1`/`rc.2` 未运行。
+- **SDK spawn 边界假设**：见 4.6；若 SDK 在原生进程创建后才抛错，runner 仍按启动失败分类，无法清理可能已运行的工作负载。
 
 ### 8.2 验证缺口
 
 - 真实模型 key 的 DSH 端到端、日常 Web/Desktop profile 的安装/展示/升级。
-- 真实互联网、并发多容器压力、崩溃/启动窗口强杀、容器 profile 强杀后的清理边界。
-- UNC、映射网络驱动器、长路径、junction/reparse point、8.3 路径、非 `C:`/`D:` 盘符的完整矩阵。
+- 真实互联网、超过 3 个并发或高负载压力、崩溃/启动窗口强杀；直接终止 runner 后的 profile 清理已自动化，但跳过 MXC 优雅 teardown 的完整崩溃清理不构成保证。
+- 映射网络驱动器、长路径、`\\?\Volume{GUID}`、非 `C:`/`D:` 盘符、8.3 路径的完整矩阵；UNC（含扩展、大小写、解析到 UNC 的目录符号链接）已 fail closed 并有自动化覆盖。
 - 可写根内部创建符号链接/junction 指向外部后的写入行为（重解析点逃逸）未做专项验证；已覆盖的是额外根自身为 junction 时被拒绝。
 - pwsh 语言模式、命名管道/管道 stdio 与 `-EncodedCommand` 行为目前为手动核对；若未来尝试对齐 DSH 提示或采用专用路径，需要先补自动化测试与 DSH 端到端回归。
-- MXC SDK / DSH 升级回归（1.2.0 行为与 DSH seam 可能变化）。
+- 真实 OS 控制台信号（Ctrl+C）与 DSH Job 超时/取消的自动化端到端；当前分别由 fake 信号模拟与手动/headless 实验覆盖。
+- MXC SDK / DSH 升级回归（1.2.0 行为与 DSH seam 可能变化）；`rc.1`/`rc.2` 未验证。
+- 覆盖率剩余：未覆盖行只有 `paths.js` 的 realpath 后 stat 竞争与 `runner-policy.js` 的不可达 Buffer 解码 catch；分支缺口主要在 `runner.js`、`errors.js`、`paths.js` 与 `runner-policy.js`。
 - PTY 与其他 backend（不在支持范围）。
 
 ### 8.3 升级/重验清单
 
 升级 DSH 或 `@microsoft/mxc-sdk` 时至少重验：
 
-1. `getPlatformSupport`/`getAvailableBackends`/`probe` 字段与 T1 事实；`needsDaclAugmentation`、`baseContainerApiPresent`、`ingressHostLoopbackAllow`。
-2. `readonlyPaths` 卷根级联读、`readwritePaths` 卷根不级联、写根物理路径约束。
+1. `getPlatformSupport`/`getAvailableBackends`/`probe` 字段与 T1 事实；`needsDaclAugmentation`、`baseContainerApiPresent`、`ingressHostLoopbackAllow`、全部 `processcontainer` 条目、10 项 `uiCapabilities` 与 warnings 语义。
+2. `readonlyPaths` 卷根级联读、`readwritePaths` 卷根不级联、写根物理路径约束、UNC/设备路径/扩展路径识别。
 3. UI 默认行为与 `disable: false`；`node`/`pwsh`/`.NET` 启动。
-4. PSEC `TEMP`/`TMP`/`LOCALAPPDATA` 重定向与正常退出清理。
-5. `spawnWithExtendedOptions({stdio:'inherit'})`、退出码、dispose/Job 清理；`spawn` 拒绝语义。
+4. PSEC `TEMP`/`TMP`/`LOCALAPPDATA` 重定向、正常退出与直接终止后的清理、三并发 profile 隔离。
+5. `spawnWithExtendedOptions({stdio:'inherit'})`、退出码（含负值/大 32 位值）、wait 结果形状、dispose/Job 清理；`spawn` 拒绝语义。
 6. DSH runner failure/denial 分类与 `describe()`/headless JSON 呈现。
-7. 全部单元/集成测试与隔离 headless 端到端（含 `--add-dir`、缺失环境变量、硬超时）。
+7. 全部单元/假 SDK/集成测试与隔离 headless 端到端（含 `--add-dir`、缺失/空环境变量、硬超时、并发与直接终止清理）；复核 wrapper 命令行完整长度校验与并发冷启动合并（single-flight）host 校验。
 8. pwsh 语言模式、命名管道/管道 stdio 与 DSH `pwsh` 提示文本是否仍然不一致；若引入 `-EncodedCommand`，重验 CLIXML/`-OutputFormat Text`、5.1 回退与长度上限。
 
 ## 9. 参考与调研来源
