@@ -14,10 +14,15 @@ import {
   isWindowsVolumeRoot,
   windowsPathKey,
 } from './paths.js'
+import { deriveLocalAppData } from './local-app-data.js'
 import { validateRunnerPolicy } from './runner-policy.js'
 import { toWindowsCommandLine } from './win32-command.js'
 
-/** Environment variables MXC requires for a Windows ProcessContainer launch. */
+/**
+ * Environment variables MXC requires for a Windows ProcessContainer launch.
+ * LOCALAPPDATA may be supplied by the runner when the caller's environment was
+ * scrubbed (PTC code run): the provider's Host value or a known-profile fallback.
+ */
 export const REQUIRED_ENVIRONMENT_NAMES = Object.freeze(['SYSTEMROOT', 'LOCALAPPDATA'])
 
 /**
@@ -79,7 +84,7 @@ export function buildWorkloadRequest({ policy, argv, cwd, environment }) {
     readonlyPaths.push(physicalCwd)
   }
 
-  const childEnvironment = buildChildEnvironment(environment)
+  const childEnvironment = buildChildEnvironment(environment, normalized.hostLocalAppData)
 
   return {
     containment: { type: 'processcontainer' },
@@ -105,10 +110,11 @@ export function buildWorkloadRequest({ policy, argv, cwd, environment }) {
  * machine's spelling such as `SystemRoot`).
  *
  * @param {unknown} environment - runner environment.
+ * @param {string} [hostLocalAppData] - Host LOCALAPPDATA captured by the provider.
  * @returns {Record<string, string>} child environment.
  * @throws {Error} when the environment is malformed or lacks required names.
  */
-function buildChildEnvironment(environment) {
+function buildChildEnvironment(environment, hostLocalAppData) {
   if (environment === null || typeof environment !== 'object' || Array.isArray(environment)) {
     throw new Error('environment must be an object')
   }
@@ -129,6 +135,13 @@ function buildChildEnvironment(environment) {
   for (const required of REQUIRED_ENVIRONMENT_NAMES) {
     const value = valuesByKey.get(required.toLowerCase())
     if (value === undefined) {
+      if (required === 'LOCALAPPDATA') {
+        const fallback = hostLocalAppData ?? deriveLocalAppData()
+        if (fallback !== undefined) {
+          childEnvironment.LOCALAPPDATA = fallback
+          continue
+        }
+      }
       throw new Error(`environment is missing required MXC variable ${required}`)
     }
     if (value.trim().length === 0) {

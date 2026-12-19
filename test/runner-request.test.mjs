@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -38,6 +39,30 @@ function tempTree(t, prefix) {
   const physical = realpathSync.native(root)
   t.after(() => rmSync(root, { recursive: true, force: true }))
   return physical
+}
+
+/** Run with os.homedir() pointing at a chosen directory. */
+function withHome(directory, run) {
+  const names = ['USERPROFILE', 'HOMEDRIVE', 'HOMEPATH']
+  const previous = {}
+  for (const name of names) {
+    previous[name] = process.env[name]
+    delete process.env[name]
+  }
+  if (directory !== undefined) process.env.USERPROFILE = directory
+  try {
+    return run()
+  } finally {
+    for (const name of names) {
+      if (previous[name] === undefined) delete process.env[name]
+      else process.env[name] = previous[name]
+    }
+  }
+}
+
+/** Run with os.homedir() pointing at a nonexistent directory. */
+function withMissingHome(run) {
+  return withHome(join(tmpdir(), `dsh-mxc-missing-home-${randomUUID()}`), run)
 }
 
 test('builds a read-only request with ambient read roots, cwd read grant, and fixed network/UI', {
@@ -153,12 +178,12 @@ test('forwards the full environment and validates required names case-insensitiv
     DSH_MXC_TEST: 'value',
   })
 
-  assert.throws(() => buildWorkloadRequest({
+  assert.throws(() => withMissingHome(() => buildWorkloadRequest({
     policy: readOnlyPolicy('C:\\work', ['C:\\']),
     argv: ['cmd.exe', '/c', 'exit', '0'],
     cwd: 'C:\\',
     environment: { SystemRoot: 'C:\\Windows' },
-  }), /LOCALAPPDATA/u)
+  })), /LOCALAPPDATA/u)
 
   assert.throws(() => buildWorkloadRequest({
     policy: readOnlyPolicy('C:\\work', ['C:\\']),
@@ -196,6 +221,64 @@ test('forwards the full environment and validates required names case-insensitiv
       environment: invalidEnvironment,
     }))
   }
+})
+
+test('fills a scrubbed LOCALAPPDATA from the provider Host hint or known profile directory', {
+  skip: process.platform !== 'win32' && 'Windows filesystem semantics required',
+}, t => {
+  const root = tempTree(t, 'dsh-mxc-request-localappdata-')
+  const workspace = join(root, 'workspace')
+  const hostLocal = join(root, 'host-local')
+  const knownHome = join(root, 'known-home')
+  const knownLocal = join(knownHome, 'AppData', 'Local')
+  const decoyTemp = join(root, 'AppData', 'Local', 'Temp')
+  mkdirSync(workspace)
+  mkdirSync(hostLocal)
+  mkdirSync(knownLocal, { recursive: true })
+  mkdirSync(decoyTemp, { recursive: true })
+
+  const argv = ['cmd.exe', '/c', 'exit', '0']
+  const basePolicy = readOnlyPolicy(workspace, [workspace])
+  const policyWithHost = { ...basePolicy, hostLocalAppData: hostLocal }
+
+  const fromHost = buildWorkloadRequest({
+    policy: policyWithHost,
+    argv,
+    cwd: workspace,
+    environment: { SystemRoot: 'C:\\Windows', TEMP: decoyTemp },
+  })
+  assert.equal(fromHost.environment.LOCALAPPDATA, hostLocal)
+
+  const fromKnownProfile = withHome(knownHome, () => buildWorkloadRequest({
+    policy: basePolicy,
+    argv,
+    cwd: workspace,
+    environment: { SystemRoot: 'C:\\Windows', TEMP: decoyTemp },
+  }))
+  assert.equal(fromKnownProfile.environment.LOCALAPPDATA, knownLocal)
+
+  assert.throws(() => withMissingHome(() => buildWorkloadRequest({
+    policy: basePolicy,
+    argv,
+    cwd: workspace,
+    environment: { SystemRoot: 'C:\\Windows', TEMP: decoyTemp },
+  })), /LOCALAPPDATA/u)
+
+  const callerLocal = join(root, 'caller-local')
+  const callerProvided = buildWorkloadRequest({
+    policy: policyWithHost,
+    argv,
+    cwd: workspace,
+    environment: { SystemRoot: 'C:\\Windows', LOCALAPPDATA: callerLocal },
+  })
+  assert.equal(callerProvided.environment.LOCALAPPDATA, callerLocal)
+
+  assert.throws(() => buildWorkloadRequest({
+    policy: policyWithHost,
+    argv,
+    cwd: workspace,
+    environment: { SystemRoot: 'C:\\Windows', LOCALAPPDATA: '' },
+  }), /must not be empty/u)
 })
 
 test('canonicalizes an outside or junction cwd into a read grant and preserves environment strings', {

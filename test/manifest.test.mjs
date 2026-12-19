@@ -72,6 +72,7 @@ test('runtime, metadata, and documentation files are present and listed for pack
     'src/runner-policy.js',
     'src/runner-cli.js',
     'src/runner-request.js',
+    'src/local-app-data.js',
     'src/t1.js',
     'src/paths.js',
     'src/win32-command.js',

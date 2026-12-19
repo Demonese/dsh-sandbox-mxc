@@ -72,8 +72,9 @@ try {
     const { fileURLToPath } = await import('node:url')
     const { MAX_WINDOWS_COMMAND_LINE_CHARS, toWindowsCommandLine } = await import('../../src/win32-command.js')
     const { buildRunnerPolicy } = await import('../../src/policy.js')
+    const { withHostLocalAppData } = await import('../../src/local-app-data.js')
     const { encodeRunnerPolicy } = await import('../../src/runner-policy.js')
-    const encoded = encodeRunnerPolicy(buildRunnerPolicy(policy))
+    const encoded = encodeRunnerPolicy(withHostLocalAppData(buildRunnerPolicy(policy)))
     const prefix = [
       process.execPath,
       fileURLToPath(new URL('../../runner.js', import.meta.url)),

@@ -34,7 +34,7 @@ const BASE64URL = /^[A-Za-z0-9_-]+$/u
  * Validate and detach a runner policy payload.
  *
  * @param {unknown} payload - parsed JSON policy payload.
- * @returns {{ version: number, mode: 'read-only' | 'workspace-write', workspaceRoot: string, readwritePaths: string[], readonlyPaths: string[] }} normalized copy.
+ * @returns {{ version: number, mode: 'read-only' | 'workspace-write', workspaceRoot: string, readwritePaths: string[], readonlyPaths: string[], hostLocalAppData?: string }} normalized copy.
  * @throws {Error} when the payload shape or mapping is invalid.
  */
 export function validateRunnerPolicy(payload) {
@@ -54,6 +54,21 @@ export function validateRunnerPolicy(payload) {
   }
   if (isUncWindowsPath(payload.workspaceRoot)) {
     throw new Error('runner policy workspaceRoot must be a local drive path; UNC and network paths are not supported')
+  }
+  if (payload.hostLocalAppData !== undefined) {
+    if (!isAbsoluteWindowsPath(payload.hostLocalAppData)) {
+      throw new Error(
+        'runner policy hostLocalAppData must be an absolute Windows path without NUL bytes or device namespaces',
+      )
+    }
+    if (isUncWindowsPath(payload.hostLocalAppData)) {
+      throw new Error(
+        'runner policy hostLocalAppData must be a local drive path; UNC and network paths are not supported',
+      )
+    }
+    if (isWindowsVolumeRoot(payload.hostLocalAppData)) {
+      throw new Error('runner policy hostLocalAppData must be a directory below a volume root')
+    }
   }
 
   const readwritePaths = validatePathArray('readwritePaths', payload.readwritePaths)
@@ -79,13 +94,17 @@ export function validateRunnerPolicy(payload) {
     }
   }
 
-  return {
+  const normalized = {
     version: POLICY_VERSION,
     mode: payload.mode,
     workspaceRoot: payload.workspaceRoot,
     readwritePaths: dedupeWindowsPaths(readwritePaths),
     readonlyPaths: dedupeWindowsPaths(readonlyPaths),
   }
+  if (payload.hostLocalAppData !== undefined) {
+    normalized.hostLocalAppData = payload.hostLocalAppData
+  }
+  return normalized
 }
 
 /**

@@ -12,7 +12,7 @@ const hookUrl = pathToFileURL(fileURLToPath(new URL('./support/fake-mxc-hook.mjs
 const runnerPath = fileURLToPath(new URL('../runner.js', import.meta.url))
 const repoPath = fileURLToPath(new URL('..', import.meta.url))
 
-function runFake(t, behavior, argv = ['cmd.exe', '/c', 'exit', '0'], envExtra = {}) {
+function runFake(t, behavior, argv = ['cmd.exe', '/c', 'exit', '0'], envExtra = {}, policyExtra = {}) {
   const workspace = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-mxc-runner-fake-')))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))
   const log = join(workspace, 'fake-sdk.log')
@@ -22,8 +22,12 @@ function runFake(t, behavior, argv = ['cmd.exe', '/c', 'exit', '0'], envExtra = 
     workspaceRoot: workspace,
     readwritePaths: [],
     readonlyPaths: [workspace],
+    ...policyExtra,
   }
   const env = { ...process.env, DSH_MXC_FAKE: behavior, DSH_MXC_FAKE_LOG: log, ...envExtra }
+  for (const [key, value] of Object.entries(env)) {
+    if (value === undefined) delete env[key]
+  }
   const result = spawnSync(
     process.execPath,
     ['--import', hookUrl, runnerPath, '--policy', encodeRunnerPolicy(policy), '--', ...argv],
@@ -122,6 +126,20 @@ test('rejects an empty required environment variable before probing MXC', { skip
   assert.equal(result.stdout, '')
   assert.equal(result.stderr, 'mxc-runner: environment variable LOCALAPPDATA must not be empty\n')
   assert.deepEqual(events, [])
+})
+
+test('accepts a scrubbed PTC environment when the provider supplied Host LOCALAPPDATA', { skip }, t => {
+  const { result, events } = runFake(
+    t,
+    'good',
+    ['cmd.exe', '/c', 'echo', 'must-not-run'],
+    { LOCALAPPDATA: undefined },
+    { hostLocalAppData: 'C:\\Users\\tester\\AppData\\Local' },
+  )
+  assert.equal(result.status, 0)
+  assert.equal(result.stdout, 'fake workload started\n')
+  assert.equal(result.stderr, '')
+  assert.deepEqual(events, ['probe', 'spawn', 'wait', 'dispose'])
 })
 
 test('kills a fake workload when a simulated signal arrives during spawn', { skip }, t => {

@@ -4,11 +4,13 @@
  * This file is the DSH seam adapter. Each confined call:
  * 1. validates and maps the per-call DSH policy to a concrete BaseContainer
  *    filesystem policy (ambient read; workspace and extra roots writable);
- * 2. verifies host-level BaseContainer (T1) availability, reporting
+ * 2. reads the Host's LOCALAPPDATA at that call as a runner fallback for
+ *    consumers that scrub it (notably PTC `code run` workers);
+ * 3. verifies host-level BaseContainer (T1) availability, reporting
  *    `SANDBOX_UNAVAILABLE` instead of ever spawning unconfined (successful
  *    host verification is cached for the process; the runner still probes
  *    every concrete request, and failures are never cached);
- * 3. returns a runner argv (`node runner.js --policy ... -- <argv...>`) plus
+ * 4. returns a runner argv (`node runner.js --policy ... -- <argv...>`) plus
  *    the partial-enforcement fact, Windows denial signatures, and startup
  *    failure rules DSH consumers need.
  *
@@ -20,6 +22,7 @@ import { fileURLToPath } from 'node:url'
 import { SandboxProvider, SandboxUnavailableError } from '@deepseek-ai/dsh-sandbox'
 import { DENIAL_SIGNATURES, ENFORCEMENT, RUNNER_FAILURE_RULES } from './contract.js'
 import { errorDetail } from './errors.js'
+import { withHostLocalAppData } from './local-app-data.js'
 import { buildRunnerPolicy } from './policy.js'
 import { POLICY_FLAG, encodeRunnerPolicy } from './runner-policy.js'
 import { loadMxcSdk, preflightBaseContainerHost } from './t1.js'
@@ -99,7 +102,10 @@ export class MxcSandboxProvider extends SandboxProvider {
     // launching anything. The runner performs the same conversion again.
     toWindowsCommandLine(argv)
 
-    const payload = buildRunnerPolicy(policy)
+    // Read on every confine(): an environment scrub affects only the spawned
+    // consumer process, while the Host's process.env stays authoritative for
+    // values that must survive into the runner (PTC code run drops it).
+    const payload = withHostLocalAppData(buildRunnerPolicy(policy))
     const encodedPolicy = encodeRunnerPolicy(payload)
     // DSH spawns the wrapper line, not the caller argv alone. Verify the
     // complete line after adding node, runner.js, and the encoded policy; the

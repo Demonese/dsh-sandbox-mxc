@@ -151,6 +151,42 @@ test('maps read-only and workspace-write policies into enforced runner argv and 
   })
 })
 
+test('reads the Host LOCALAPPDATA on every confine call', {
+  skip: dshSkip || windowsSkip || mxcSkip,
+}, async t => {
+  const root = tempRoot(t)
+  const workspace = join(root, 'workspace')
+  const first = join(root, 'host-local-first')
+  const second = join(root, 'host-local-second')
+  mkdirSync(workspace)
+  mkdirSync(first)
+  mkdirSync(second)
+
+  await withProvider(async ctx => {
+    const caller = ['cmd.exe', '/c', 'exit', '0']
+    const request = { mode: 'read-only', workspaceRoot: workspace }
+    // Warm the host probe before swapping the Host environment.
+    await ctx.sandbox.confine(caller, request)
+    const previous = process.env.LOCALAPPDATA
+    try {
+      process.env.LOCALAPPDATA = first
+      const firstConfined = await ctx.sandbox.confine(caller, request)
+      assert.equal(decodeRunnerPolicy(firstConfined.argv[3]).hostLocalAppData, first)
+
+      process.env.LOCALAPPDATA = second
+      const secondConfined = await ctx.sandbox.confine(caller, request)
+      assert.equal(decodeRunnerPolicy(secondConfined.argv[3]).hostLocalAppData, second)
+
+      process.env.LOCALAPPDATA = join(root, 'missing-local')
+      const missingConfined = await ctx.sandbox.confine(caller, request)
+      assert.equal(decodeRunnerPolicy(missingConfined.argv[3]).hostLocalAppData, undefined)
+    } finally {
+      if (previous === undefined) delete process.env.LOCALAPPDATA
+      else process.env.LOCALAPPDATA = previous
+    }
+  })
+})
+
 test('rejects unenforceable policies, volume-root writes, and invalid argv before MXC', {
   skip: dshSkip || windowsSkip,
 }, async t => {

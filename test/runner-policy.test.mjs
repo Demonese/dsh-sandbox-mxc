@@ -34,6 +34,33 @@ test('encodes and decodes valid policies without loss', () => {
   }
 })
 
+test('carries the optional provider Host LOCALAPPDATA hint through validation and encoding', () => {
+  const payload = {
+    ...readOnly(),
+    hostLocalAppData: 'C:\\Users\\tester\\AppData\\Local',
+  }
+  assert.deepEqual(validateRunnerPolicy(payload), payload)
+  assert.deepEqual(decodeRunnerPolicy(encodeRunnerPolicy(payload)), payload)
+})
+
+test('rejects malformed provider Host LOCALAPPDATA hints', () => {
+  for (const hostLocalAppData of [
+    '',
+    '   ',
+    'relative',
+    'C:relative',
+    '\\\\server\\share\\local',
+    'C:\\',
+    null,
+    7,
+  ]) {
+    assert.throws(() => validateRunnerPolicy({
+      ...readOnly(),
+      hostLocalAppData,
+    }), /hostLocalAppData/u)
+  }
+})
+
 test('normalizes duplicates and ignores unknown fields', () => {
   assert.deepEqual(validateRunnerPolicy({
     ...readOnly(),

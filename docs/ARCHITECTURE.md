@@ -1,6 +1,6 @@
 # 架构与实现
 
-> **状态：** provider/runner 已实现；已通过 103 项自动化测试（单元、假 SDK 失败分类、真实 MXC 集成、三并发与直接终止清理）、隔离 DSH headless profile 端到端验证（离线 mock 模型）以及超时/取消/清理实验。当前工作树未安装到任何日常 profile。决策记录、MXC 实测与未覆盖项见 [MXC 接入与实现记录](MXC-INTEGRATION.md)。
+> **状态：** provider/runner 已实现；已通过 112 项自动化测试（单元、假 SDK 失败分类、真实 MXC 集成、PTC 最小环境、三并发与直接终止清理）、此前隔离 DSH headless profile 端到端验证（离线 mock 模型）以及超时/取消/清理实验。PTC `code run` 的 `LOCALAPPDATA` 修复已包含在 0.1.1 中，并已通过压缩包更新到 live `web` profile（`sandbox-mxc` 与 `ptc-runtime` 均为 active）；修复后的 live `code run` 端到端待复测。决策记录、MXC 实测与未覆盖项见 [MXC 接入与实现记录](MXC-INTEGRATION.md)。
 
 ## 1. 目标与边界
 
@@ -96,7 +96,7 @@ DSH 消费者先按退出码门检查 runner failure，再对 stderr 各非 info
 | 超时 / 取消 | 不设置 MXC `timeoutMs`；由 DSH 消费者外部终止（Job）。 |
 | 网络 | 固定 `egress.default: allow`、`ingress.default: allow`、`hostLoopback: allow`。 |
 | UI | 固定 `ui: { disable: false }`；其余字段保持默认拒绝；host 的 10 项 `uiCapabilities` 必须全部为 true。 |
-| 环境 | 完整转发 runner 环境；启动前（大小写不敏感）要求 `SystemRoot` 与 `LOCALAPPDATA` 存在且非空/非纯空白；`inheritDefaultEnvironment: false`。 |
+| 环境 | 完整转发 runner 环境；`SystemRoot` 要求调用方提供且非空/非纯空白；`LOCALAPPDATA` 缺失时依次使用 provider 每次 `confine()` 读取的 Host 值（`hostLocalAppData`）、用户已知 `AppData\Local`；`TEMP`/`TMP` 可能指向任意位置，明确不参与推导；显式空/纯空白仍拒绝；`inheritDefaultEnvironment: false`。 |
 | `deniedPaths` | 省略（无插件配置，不生成 deny 列表）。 |
 
 卷根限制：MXC 1.2.0 中 `readwritePaths` 的卷根不级联授予写权限，无法表达“可写整个卷”。`workspace-write` 下 workspace 或额外根为卷根时 fail closed；`read-only` 的只读卷根是 ambient 读的实现方式。`readonlyPaths` 卷根级联读是 1.2.0 的实测行为，升级 SDK 时需重测。
@@ -111,11 +111,13 @@ provider 编码为单参数 base64url JSON；schema v1：
   "mode": "workspace-write",
   "workspaceRoot": "C:\\work",
   "readwritePaths": ["C:\\work", "D:\\extra"],
-  "readonlyPaths": ["C:\\", "D:\\"]
+  "readonlyPaths": ["C:\\", "D:\\"],
+  "hostLocalAppData": "C:\\Users\\u\\AppData\\Local"
 }
 ```
 
 - 最大 JSON 16384 字节；编码长度设上限；校验绝对 Windows 路径、无 NUL、拒绝 UNC、去重、未知字段丢弃。
+- `hostLocalAppData` 是可选字段：provider 在每次 `confine()` 读取 Host 的 `LOCALAPPDATA`，仅当它是存在的本地非卷根目录时写入。runner 校验其为绝对本地非卷根路径，并仅在调用方环境缺少 `LOCALAPPDATA` 时使用；调用方显式值优先，显式空/纯空白仍是启动前错误。该字段使 PTC `code run` 的最小环境（仅保留 PATH/PATHEXT/SYSTEMROOT/WINDIR/TEMP/TMP）能够拿到真实 Host LocalAppData。
 - `read-only` 不得携带 `readwritePaths`；`workspace-write` 至少一个写根且必须包含 `workspaceRoot`；写根不得为卷根。
 - runner 严格解析 `--policy <payload> -- <argv...>`；payload 无效、分隔符缺失、argv 为空等一律启动前失败。调用方 argv 原样保留（包括 `--policy`、`--` 等 token）。
 
@@ -135,7 +137,7 @@ Windows 命令行规则（`src/win32-command.js`）：按 MS C runtime / `Comman
 
 已评估针对 DSH `pwsh` 固定 argv 使用 `-EncodedCommand`（UTF-16LE base64）以省去脚本参数转义的方案：pwsh 7 需附加 `-OutputFormat Text` 才避免 stderr CLIXML，Windows PowerShell 5.1 仍输出 CLIXML，且 base64 约 2.67 倍膨胀、只覆盖 pwsh 7；其他 argv 和引导仍须通用序列化器。因此未引入专用路径；完整实测见 [MXC 接入与实现记录](MXC-INTEGRATION.md) 的 4.7。
 
-路径/环境校验：workspace、写根与 cwd 拒绝 UNC/网络路径；原始 cwd 非绝对/设备命名空间/缺失时拒绝；写根必须是物理路径、存在目录且非卷根。`buildChildEnvironment` 过滤 `undefined`，拒绝非字符串、空 key、NUL，原样保留键名（例如 `SystemRoot`），大小写不敏感校验必需变量存在且非空/非纯空白。PSEC 仍会把 `TEMP`/`TMP`/`LOCALAPPDATA` 覆盖为每轮容器 profile（`...\Packages\sandbox.{GUID}\AC`，temp 在其 `\Temp`）。
+路径/环境校验：workspace、写根与 cwd 拒绝 UNC/网络路径；原始 cwd 非绝对/设备命名空间/缺失时拒绝；写根必须是物理路径、存在目录且非卷根。`buildChildEnvironment` 过滤 `undefined`，拒绝非字符串、空 key、NUL，原样保留键名（例如 `SystemRoot`），大小写不敏感校验必需变量存在且非空/非纯空白。`LOCALAPPDATA` 缺失时依次使用 payload 的 `hostLocalAppData` 和 `os.homedir()\AppData\Local`；都不可用时仍按 `environment is missing required MXC variable LOCALAPPDATA` 拒绝。`TEMP`/`TMP` 可能指向任意位置，明确不参与推导。PTC `code run` 的最小环境因此可在 provider 提供 Host hint 时启动。PSEC 仍会把 `TEMP`/`TMP`/`LOCALAPPDATA` 覆盖为每轮容器 profile（`...\Packages\sandbox.{GUID}\AC`，temp 在其 `\Temp`）。
 
 ### 5.1 启动失败的判定
 
@@ -193,24 +195,24 @@ Windows 命令行规则（`src/win32-command.js`）：按 MS C runtime / `Comman
 
 ## 9. 验证现状
 
-已覆盖（`npm test`：103 pass / 0 fail / 0 skip，约 46–49 秒；覆盖率 99.71% 行 / 98.28% 分支 / 100% 函数）：
+已覆盖（`npm test`：112 pass / 0 fail / 0 skip，约 47–50 秒；覆盖率 99.61% 行 / 97.97% 分支 / 100% 函数）：
 
-- 单元测试：命令行序列化（含 fuzz 语料）、路径/卷根/设备命名空间/扩展 UNC/去重/覆盖/junction、T1 host/backend/request 校验（含全部 UI 能力与警告语义）、payload/CLI、请求构建（cwd 补齐、环境非空与特殊字符、UNC/设备路径、写路径物理校验）、错误详情。
-- 假 SDK 失败分类测试：provider 冷启动 host/backend/UI/import 失败、成功缓存与失败重试、并发合并、在途 abort、wrapper 命令行超限；runner 的 wait/dispose/spawn/probe/import/不完整 SDK/空环境/错误 UNC payload、模拟信号与非法 wait 结果。
-- provider 测试：`ctx.sandbox` 注册与 `describe() === undefined`；read-only/workspace-write payload 映射；额外根被授予、只读忽略；卷根/缺失/相对/符号链接/UNC/解析到 UNC 的 symlink/无效 argv/abort 拒绝；deny 测试断言实际观察到 EPERM/EACCES；provider→runner 真实 roundtrip。
-- runner 集成（真实 MXC）：退出码 7/127、0xC0000142、-1、0x100000007 与直接 Node 子进程对照；缺失可执行文件；read-only 写拒绝（EPERM/EACCES）/ambient 读/容器 temp 写；workspace-write 工作区与额外根可写、外部拒绝；特殊 workspace/cwd（空格、中文、emoji、shell 元字符、workspace 外 cwd）；argv 引号/空串/反斜杠/换行/Unicode/fuzz；环境精确转发与 TEMP/TMP/LOCALAPPDATA 重写；loopback 网络；三并发 profile 隔离；直接终止清理；cmd 与 PowerShell。
-- 隔离 DSH headless（离线 mock 模型）：workspace-write 基线；read-only 读允许/写拒绝；workspace-write 外部拒绝；`--add-dir` 额外根写成功且 read-only 忽略；缺失 `LOCALAPPDATA` 的 `SANDBOX_UNAVAILABLE` 分类；硬超时杀工作负载树且无残留。
+- 单元测试：命令行序列化（含 fuzz 语料）、路径/卷根/设备命名空间/扩展 UNC/去重/覆盖/junction、`local-app-data`（Host `LOCALAPPDATA` 读取、用户目录兜底、忽略 TEMP/TMP 与无效值）、T1 host/backend/request 校验（含全部 UI 能力与警告语义）、payload/CLI（含可选 `hostLocalAppData`）、请求构建（cwd 补齐、环境非空与特殊字符、Host hint/已知目录兜底与调用方优先、UNC/设备路径、写路径物理校验）、错误详情。
+- 假 SDK 失败分类测试：provider 冷启动 host/backend/UI/import 失败、成功缓存与失败重试、并发合并、在途 abort、wrapper 命令行超限；runner 的 wait/dispose/spawn/probe/import/不完整 SDK/空环境/PTC 最小环境（Host hint）/错误 UNC payload、模拟信号与非法 wait 结果。
+- provider 测试：`ctx.sandbox` 注册与 `describe() === undefined`；read-only/workspace-write payload 映射；每次 `confine()` 读取 Host `LOCALAPPDATA`（含环境切换与不可用值忽略）；额外根被授予、只读忽略；卷根/缺失/相对/符号链接/UNC/解析到 UNC 的 symlink/无效 argv/abort 拒绝；deny 测试断言实际观察到 EPERM/EACCES；provider→runner 真实 roundtrip。
+- runner 集成（真实 MXC）：退出码 7/127、0xC0000142、-1、0x100000007 与直接 Node 子进程对照；缺失可执行文件；read-only 写拒绝（EPERM/EACCES）/ambient 读/容器 temp 写；workspace-write 工作区与额外根可写、外部拒绝；特殊 workspace/cwd（空格、中文、emoji、shell 元字符、workspace 外 cwd）；argv 引号/空串/反斜杠/换行/Unicode/fuzz；环境精确转发与 TEMP/TMP/LOCALAPPDATA 重写；PTC 最小环境（仅 PATH/PATHEXT/SYSTEMROOT/WINDIR/TEMP/TMP）配合 Host `LOCALAPPDATA` hint 的真实启动；loopback 网络；三并发 profile 隔离；直接终止清理；cmd 与 PowerShell。
+- 隔离 DSH headless（离线 mock 模型，修复前基线）：workspace-write 基线；read-only 读允许/写拒绝；workspace-write 外部拒绝；`--add-dir` 额外根写成功且 read-only 忽略；缺失 `LOCALAPPDATA` 的 `SANDBOX_UNAVAILABLE` 分类；硬超时杀工作负载树且无残留。修复后的 PTC `LOCALAPPDATA` 路径未重跑 headless，已由上述自动化覆盖。
 - 生命周期实验：见第 6 节；DSH Job + MXC Job、取消/强杀/逃逸/timeout；直接终止 runner 的清理已自动化。
 - 手动核对：pwsh 7 / Windows PowerShell 5.1 的 `-Command` 与 `-EncodedCommand` 输出差异；MXC 只读下的 pwsh 语言模式、命名管道与管道 stdio。详见 MXC 文档 4.7。
 
 未覆盖/有限覆盖：
 
-- 真实模型 key 的 DSH 运行；日常 Web/Desktop profile 启用与 UI 呈现；`describe()` 自定义身份。
+- 真实模型 key 的 DSH 运行；修复后的 live `code run` 端到端（0.1.1 已安装并激活，待复测）；日常 Web/Desktop profile 启用与 UI 呈现；`describe()` 自定义身份。
 - 真实互联网访问（仅 loopback）；超过 3 个并发或高负载压力；崩溃/启动窗口强杀；映射网络驱动器、`\\?\Volume{GUID}`、长路径、`\\?\` 扩展路径与 8.3 路径的完整矩阵（UNC 与解析到 UNC 的 symlink 已覆盖）。
 - 可写根内部创建指向外部的符号链接/junction 后的写入行为（重解析点逃逸）；已覆盖额外根自身为 junction 时 DSH 的拒绝。
 - MXC SDK / DSH 升级后的行为回归（升级时需重跑主机探测、T1/UI 能力校验、卷根级联读、容器 temp、Job 清理与全部测试）；`rc.1`/`rc.2` 未运行。
 - 真实 OS 控制台信号、DSH Job 超时/取消的自动化端到端；SDK 在原生进程创建后抛错的启动边界（仅记录假设）。
-- 覆盖率剩余：未覆盖行只有 `paths.js` realpath 后 stat 竞争与 `runner-policy.js` 不可达 Buffer 解码 catch；分支缺口主要在 `runner.js`（81.82%）、`errors.js`（94.12%）、`paths.js`（97.26%）与 `runner-policy.js`（98.04%）。
+- 覆盖率剩余：未覆盖行包括 `paths.js` realpath 后 stat 竞争、`runner-policy.js` 不可达 Buffer 解码 catch 与 `local-app-data.js` 的 `os.homedir()` 抛错分支；分支缺口主要在 `runner.js`（81.82%）、`errors.js`（94.12%）、`local-app-data.js`（93.94%）、`paths.js`（97.26%）与 `runner-policy.js`（98.33%）。
 - pwsh 语言模式、命名管道/管道 stdio 与 `-EncodedCommand` 相关行为目前是手动核对，尚未加入自动化测试。
 - PTY 路径与其他 backend（不在支持范围）。
 

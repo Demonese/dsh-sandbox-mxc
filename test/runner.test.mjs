@@ -582,6 +582,49 @@ console.log(JSON.stringify(out));
   assert.match(out.__LOCALAPPDATA, /Packages\\sandbox\./iu)
 })
 
+test('starts a Node workload from the PTC-minimal environment using the provider Host LOCALAPPDATA', {
+  skip: windowsSkip || mxcSkip,
+}, async t => {
+  const root = tempRoot(t)
+  const workspace = join(root, 'workspace')
+  const hostLocal = join(root, 'host-local')
+  mkdirSync(workspace)
+  mkdirSync(hostLocal)
+  const minimalEnvironment = {}
+  for (const [key, value] of Object.entries({
+    PATH: process.env.PATH,
+    PATHEXT: process.env.PATHEXT,
+    SystemRoot: process.env.SystemRoot ?? process.env.SYSTEMROOT,
+    WINDIR: process.env.windir ?? process.env.WINDIR,
+    TEMP: process.env.TEMP,
+    TMP: process.env.TMP,
+  })) {
+    if (typeof value === 'string') minimalEnvironment[key] = value
+  }
+  const script = `
+const out = {
+  localAppData: process.env.LOCALAPPDATA,
+  temp: process.env.TEMP,
+  tmp: process.env.TMP,
+  marker: process.env.DSH_MXC_PTC_MARKER,
+};
+console.log(JSON.stringify(out));
+`
+  const result = await runRunner({
+    policy: { ...policyFor('read-only', workspace), hostLocalAppData: hostLocal },
+    cwd: workspace,
+    env: minimalEnvironment,
+    argv: [process.execPath, '-e', script],
+  })
+  assert.equal(result.code, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`)
+  assert.equal(stderrForAssertions(result.stderr), '')
+  const out = JSON.parse(result.stdout.trim())
+  assert.match(out.localAppData, /Packages\\sandbox\./iu)
+  assert.match(out.temp, /Packages\\sandbox\./iu)
+  assert.match(out.tmp, /Packages\\sandbox\./iu)
+  assert.equal(out.marker, undefined)
+})
+
 test('runs three concurrent workloads with distinct profiles and workspace isolation', {
   skip: windowsSkip || mxcSkip,
 }, async t => {

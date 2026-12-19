@@ -2,7 +2,7 @@
 
 用 Microsoft Execution Containers（MXC）**BaseContainer（T1）**实现替换 DeepSeek Harness（DSH）在 Windows 上的内置沙箱提供方（`windows-acl`）。本仓库包含可用的 provider 与 runner：受限命令通过 MXC ProcessContainer 启动，不满足 T1 条件时一律 fail closed，不回退到未受限执行或其他 backend。
 
-> **状态：已实现，并在本机隔离 profile 中通过端到端验证；尚未安装到任何日常 profile。** 当前工作树中的 provider/runner 已通过 103 项自动化测试（单元、假 SDK 失败分类、真实 MXC 集成、三并发与直接终止清理）以及隔离 DSH headless 端到端验证（离线 mock 模型）；超时/取消/Job 清理另有实验与手动记录。真实模型路径需要 `DEEPSEEK_API_KEY`，本轮未实测；真实互联网、映射网络驱动器、可写根内部重解析点指向外部的逃逸与 DSH Job 超时自动化仍存在验证缺口，详见本文“已知限制”与 [MXC 接入与实现记录](docs/MXC-INTEGRATION.md)。
+> **状态：已实现；0.1.1 包含 PTC `code run` 的 `LOCALAPPDATA` 修复，并已通过压缩包更新到 live `web` profile（`sandbox-mxc` 与 `ptc-runtime` 均已激活；0.1.0 时期已手动验证基本 MXC 读写）。** 当前工作树中的 provider/runner 已通过 112 项自动化测试（单元、假 SDK 失败分类、真实 MXC 集成、PTC 最小环境、三并发与直接终止清理）以及此前隔离 DSH headless 端到端验证（离线 mock 模型）；超时/取消/Job 清理另有实验与手动记录。真实模型路径需要 `DEEPSEEK_API_KEY`，未实测；真实互联网、映射网络驱动器、可写根内部重解析点指向外部的逃逸、DSH Job 超时自动化及修复后的 live `code run` 端到端仍存在验证缺口（后者待复测），详见本文“已知限制”与 [MXC 接入与实现记录](docs/MXC-INTEGRATION.md)。
 
 ## 功能范围
 
@@ -41,7 +41,7 @@
 ## 工作方式
 
 1. DSH 在选择 `read-only` / `workspace-write` 后调用 `ctx.sandbox.confine(argv, policy, signal)`。
-2. provider（`src/provider.js`）校验并映射策略（`src/policy.js`），把结果编码为单参数 base64url JSON（`src/runner-policy.js`），校验**完整 wrapper 命令行**长度（不只是调用方 argv），再执行 host 级 T1 校验（平台、所有 `processcontainer` 条目均为 `base-container` 且具备 loopback capability、10 项 UI 限制能力）。成功后返回：
+2. provider（`src/provider.js`）校验并映射策略（`src/policy.js`），并在每次 `confine()` 读取 Host 的 `LOCALAPPDATA`（若可用，作为可选 `hostLocalAppData` 字段随 payload 传给 runner，供 PTC `code run` 等裁剪环境兜底）；把结果编码为单参数 base64url JSON（`src/runner-policy.js`），校验**完整 wrapper 命令行**长度（不只是调用方 argv），再执行 host 级 T1 校验（平台、所有 `processcontainer` 条目均为 `base-container` 且具备 loopback capability、10 项 UI 限制能力）。成功后返回：
    ```text
    [process.execPath, <runner.js 绝对路径>, '--policy', <payload>, '--', ...callerArgv]
    ```
@@ -59,14 +59,14 @@
 - `read-only`：`readwritePaths` 为空；可读 ambient 本地卷、workspace 与 cwd；容器 temp/profile 可写；宿主上未授权位置写入失败。
 - `workspace-write`：`readwritePaths` 为 workspace 与 `additionalWritableRoots`（均为物理目录）；其他位置写入失败。
 - 参数按 Windows `CommandLineToArgvW`/MS C runtime 规则序列化为单个命令行字符串；覆盖空格、引号、尾随反斜杠、空参数、制表符、换行与 Unicode。
-- 环境变量完整转发给 MXC；启动前要求（大小写不敏感）存在且非空/非纯空白的 `SystemRoot` 与 `LOCALAPPDATA`。PSEC 仍会覆盖 `TEMP`/`TMP`/`LOCALAPPDATA` 为每轮容器 profile。
+- 环境变量完整转发给 MXC；启动前要求（大小写不敏感）`SystemRoot` 存在且非空/非纯空白。`LOCALAPPDATA` 缺失时，runner 依次使用 provider 在每次 `confine()` 读取的 Host 值（随 payload 的 `hostLocalAppData` 传递，覆盖 PTC `code run` 的最小环境）与用户已知目录 `os.homedir()\AppData\Local`；两者都不可用才按缺失拒绝；显式空/纯空白值仍拒绝。调用方已提供 `LOCALAPPDATA` 时以调用方为准。`TEMP`/`TMP` 不参与推导（它们可能指向任意位置）。PSEC 仍会覆盖 `TEMP`/`TMP`/`LOCALAPPDATA` 为每轮容器 profile。
 - 没有 MXC `timeoutMs`；由 DSH 消费者控制超时/取消。
 
 ### 失败与分类
 
 - host 不支持 T1、SDK 不可用、host 能力探测失败：provider 抛出 `SandboxUnavailableError`（`SANDBOX_UNAVAILABLE`），不启动工作负载。
 - 策略不可强制执行（非绝对路径、UNC/网络路径、`workspace-write` 下缺失/非目录/卷根 workspace、卷根写授权、额外根缺失/非目录/符号链接、无效 argv、只读却携带写根等）：在启动前拒绝；策略错误使用 `SandboxInvalidRootError` 或 `TypeError`/`RangeError`，不伪装成“后端不可用”。`read-only` 按设计仍接受缺失或卷根 workspace，只是不把它加入只读根。
-- runner 启动前失败（payload/CLI 非法、路径/环境校验失败、请求 probe 不满足 T1、MXC spawn 拒绝）：单行 `mxc-runner: <detail>` + 退出码 `127`。DSH 会把它归类为 `SANDBOX_UNAVAILABLE`，且工作负载未启动。已实测：缺少 `LOCALAPPDATA` 时得到 `Runner failure: mxc-runner: environment is missing required MXC variable LOCALAPPDATA`；空/纯空白值得到 `mxc-runner: environment variable LOCALAPPDATA must not be empty`；UNC 路径在 workspace、额外根或 cwd 层面被明确拒绝；不存在的可执行文件得到 `mxc-runner: backend_error: CreateProcessW failed ...`。
+- runner 启动前失败（payload/CLI 非法、路径/环境校验失败、请求 probe 不满足 T1、MXC spawn 拒绝）：单行 `mxc-runner: <detail>` + 退出码 `127`。DSH 会把它归类为 `SANDBOX_UNAVAILABLE`，且工作负载未启动。已实测：空/纯空白值得到 `mxc-runner: environment variable LOCALAPPDATA must not be empty`；PTC `code run` 的最小环境（`PATH`/`PATHEXT`/`SYSTEMROOT`/`WINDIR`/`TEMP`/`TMP`）在 provider 提供 Host hint 时已由真实 MXC 集成测试验证可启动；UNC 路径在 workspace、额外根或 cwd 层面被明确拒绝；不存在的可执行文件得到 `mxc-runner: backend_error: CreateProcessW failed ...`。单测覆盖调用方缺少 `LOCALAPPDATA` 且无 Host hint、用户目录兜底也不可用时的错误文案 `environment is missing required MXC variable LOCALAPPDATA`。
 - 工作负载已启动后的非零退出（包括工作负载自己退出 `127`、`0xC0000142`、`-1`、`0x100000007` 等）按真实退出码转发，不带 `mxc-runner: ` 前缀；自动化测试将其与直接 Node 子进程的退出码对照。Windows 父进程看到的可能是无符号 32 位值（例如 `3221225794` 对应 `0xC0000142`）。
 - 拒绝分类沿用 Windows 方言：`access is denied`、`access to the path`、`permission denied`、`operation not permitted`（大小写不敏感）。Node/PowerShell 的英文拒绝可匹配；`cmd.exe` 在中文系统上的本地化/编码输出可能与内置 Windows backend 一样无法匹配。
 - 工作负载启动后的生命周期错误输出中性 `mxc: workload lifecycle error: ...` 并退出 1，不使用启动失败前缀；`wait()` 返回非法退出码也按生命周期错误处理，不再静默成功。
@@ -93,7 +93,7 @@
 - **无额外只读根配置**：ambient 读仅覆盖当前存在的本地盘符根与未被覆盖的 workspace/cwd；UNC/网络路径的 workspace、写根与 cwd 被拒绝，未映射位置不能通过配置授予。映射网络驱动器（按盘符出现时仍按本地盘符处理）、`\\?\Volume{GUID}` 与长路径的读写行为未完整验证。
 - **网络仅验证 loopback**：allow-all 映射已固定，DSH 容器内访问宿主 loopback 已通过测试；真实互联网访问未验证。
 - **`describe()` 返回 `undefined`**：DSH 的 runner 身份联合类型没有 MXC；headless JSON 中也不呈现 `enforcement`/`describe()`。拒绝结果的 `[sandbox: file access denied under <mode> mode]` 仍能正确生成。
-- **真实模型与日常 profile 未验证**：本轮 DSH 端到端使用离线 mock Messages 服务；真实 `DEEPSEEK_API_KEY` 路径与日常 profile 启用仍需用户自行验证。未安装/修改任何 live profile。
+- **真实模型与修复后 live PTC 未验证**：DSH 端到端曾使用离线 mock Messages 服务；真实 `DEEPSEEK_API_KEY` 路径仍需用户自行验证。live `web` profile 已更新到 0.1.1（含 PTC 修复；0.1.0 时期已手动验证基本 MXC 读写）；修复后的 live `code run` 端到端待复测。
 - **DSH 最低版本声明未全量实测**：`engines.dsh`/peer 声明 `>=0.3.0-rc.1`；provider/policy/provider-failure 测试在 DSH `0.3.0-rc.3`（CLI 安装）与仓库 devDependency 的 `dsh-sandbox@0.3.0-rc.4`（无 `DSH_INSTALL_DIR` 时的回退 peer）下均通过；`rc.1`/`rc.2` 本身未运行。
 
 ## 安装与卸载
@@ -148,8 +148,8 @@ npm test
 ```
 
 - 测试使用 Node 内置模块与 DSH peer：优先从 `DSH_INSTALL_DIR` 指向的已安装 DSH 解析；未设置或无法解析时回退到仓库 devDependencies（当前为 `dsh-sandbox@0.3.0-rc.4`），避免 provider/policy 测试静默跳过。MXC 集成测试在本机 BaseContainer 不可用时跳过（`test/support/mxc-host.mjs` 独立于被测代码，并要求所有 `processcontainer` 条目为 BaseContainer、具备 loopback 与全部 UI 限制能力）。`npm test` 以 `--test-concurrency=1` 运行，避免并发 MXC 容器互相干扰。
-- 在验证机上 103 项测试全部通过，正常约 46–49 秒；覆盖：清单/行尾/语法；Windows 命令行序列化；路径/卷根/设备命名空间/扩展 UNC/覆盖；T1 校验（含 UI 能力与警告语义）；payload/CLI；请求构建；provider 映射、拒绝、并发冷启动合并（single-flight）与 abort；provider→runner roundtrip；真实 MXC 读写/退出码（含负值和大 32 位值）/特殊 cwd/env/argv fuzz/loopback/cmd/PowerShell；三并发 profile 隔离；直接终止 runner 后的工作负载与 profile 清理；启动失败、生命周期错误与工作负载失败区分。
-- 覆盖率（`node --test --experimental-test-coverage --test-concurrency=1 "test/*.test.mjs"`）：全文件行覆盖 99.71%、分支 98.28%、函数 100%。未覆盖行仅 `paths.js` 的 realpath 后 stat 竞争与 `runner-policy.js` 的不可达 Buffer 解码 catch；分支缺口主要在 `runner.js`（81.82%）、`errors.js`（94.12%）、`paths.js`（97.26%）与 `runner-policy.js`（98.04%）。`--experimental-test-coverage` 会给 Node 子进程注入 `NODE_V8_COVERAGE`，测试仅在覆盖率模式下忽略由此产生的“无法写宿主 coverage 目录”stderr 噪声，其余 stderr 仍逐字断言。
+- 在验证机上 112 项测试全部通过，正常约 47–50 秒；覆盖：清单/行尾/语法；Windows 命令行序列化；路径/卷根/设备命名空间/扩展 UNC/覆盖；T1 校验（含 UI 能力与警告语义）；payload/CLI；请求构建；Host `LOCALAPPDATA` 读取与用户目录兜底（明确忽略 TEMP/TMP）；provider 映射、拒绝、并发冷启动合并（single-flight）与 abort；provider→runner roundtrip；真实 MXC 读写/退出码（含负值和大 32 位值）/特殊 cwd/env/argv fuzz/loopback/cmd/PowerShell/PTC 最小环境；三并发 profile 隔离；直接终止 runner 后的工作负载与 profile 清理；启动失败、生命周期错误与工作负载失败区分。
+- 覆盖率（`node --test --experimental-test-coverage --test-concurrency=1 "test/*.test.mjs"`）：全文件行覆盖 99.61%、分支 97.97%、函数 100%。未覆盖行包括 `paths.js` 的 realpath 后 stat 竞争、`runner-policy.js` 的不可达 Buffer 解码 catch 与 `local-app-data.js` 的 `os.homedir()` 抛错分支；分支缺口主要在 `runner.js`（81.82%）、`errors.js`（94.12%）、`local-app-data.js`（93.94%）、`paths.js`（97.26%）与 `runner-policy.js`（98.33%）。`--experimental-test-coverage` 会给 Node 子进程注入 `NODE_V8_COVERAGE`，测试仅在覆盖率模式下忽略由此产生的“无法写宿主 coverage 目录”stderr 噪声，其余 stderr 仍逐字断言。
 - runner 手动接口（`src/runner-cli.js`）为 `node runner.js --policy <base64url-json> -- <argv...>`；无效输入会以 `mxc-runner: ...` + 127 拒绝且不启动工作负载。
 - 文档与行尾由 `test/manifest.test.mjs` 检查；`.gitattributes` 强制 LF。修改后可用 `git add --renormalize .` 与 `git ls-files --eol` 核对。
 
@@ -157,8 +157,8 @@ npm test
 
 本机已验证：
 
-- `npm test`：103 项测试全部通过（103 pass / 0 fail / 0 skip，约 46–49 秒；含真实 MXC 集成测试）。
-- 隔离 headless profile + 离线 mock Messages 服务（未使用真实 key）：`workspace-write` 基线、`read-only` 写拒绝与读允许、`workspace-write` 工作区/额外根可写与外部拒绝、`read-only` 忽略额外根、`--add-dir`、缺失 `LOCALAPPDATA` 的 runner failure 分类、硬超时杀进程树且无残留。该 mock 验证工具为一次性本地脚本，未纳入仓库；自动化验证以 `npm test` 与上述 runner 集成测试为准。
+- `npm test`：112 项测试全部通过（112 pass / 0 fail / 0 skip，约 47–50 秒；含真实 MXC 集成测试与 PTC 最小环境启动测试）。
+- 隔离 headless profile + 离线 mock Messages 服务（未使用真实 key）：`workspace-write` 基线、`read-only` 写拒绝与读允许、`workspace-write` 工作区/额外根可写与外部拒绝、`read-only` 忽略额外根、`--add-dir`、（修复前基线）缺失 `LOCALAPPDATA` 的 runner failure 分类、硬超时杀进程树且无残留。该 mock 验证工具为一次性本地脚本，未纳入仓库；修复后的 PTC `LOCALAPPDATA` 路径由 `npm test` 与真实 MXC PTC 最小环境测试覆盖，隔离 headless 未重跑；自动化验证以 `npm test` 与上述 runner 集成测试为准。
 - DSH Job / MXC Job 生命周期实验：超时/取消终止 runner 与工作负载；直接杀 MXC runner 时 MXC Job 清理工作负载（其中直接终止清理已自动化）；强杀 DSH Job owner；breakaway 逃逸被拒；MXC 内部 timeout；未发现 `wxc-*`/`mxc-*` 持久守护进程或残留工作负载。
 - 额外手动核对（尚未加入自动化测试）：MXC 只读下 pwsh 为 `FullLanguage`、命名管道与管道 stdio 可用；`pwsh 7` 的 `-EncodedCommand` 错误/进度输出行为及 `-OutputFormat Text` 的影响，见 [MXC 接入与实现记录](docs/MXC-INTEGRATION.md)。
 - 真实模型路径、真实互联网、映射网络驱动器/`\\?\Volume{GUID}`/长路径、可写根内重解析点逃逸、DSH Job 超时自动化与真实 OS 控制台信号未完整实测；UNC 路径已改为 fail closed 并有自动化覆盖。见上文限制。
@@ -175,6 +175,7 @@ npm test
 │  ├─ runner-policy.js      # runner payload 编码/校验
 │  ├─ runner-cli.js         # runner 参数严格解析
 │  ├─ runner-request.js     # runner 侧 MXC ContainerRequest 构建（argv/cwd/env/UI/网络）
+│  ├─ local-app-data.js     # Host LOCALAPPDATA 读取与用户目录兜底（忽略 TEMP/TMP）
 │  ├─ t1.js                 # BaseContainer T1 校验器 + 动态 SDK 加载
 │  ├─ win32-command.js      # Windows 命令行精确序列化
 │  ├─ paths.js              # Windows 路径完全限定/卷根/覆盖/去重/盘符枚举
@@ -195,6 +196,7 @@ npm test
 - [x] 安装并精确锁定 `@microsoft/mxc-sdk@1.2.0`；核对 Node/OS 要求与可选 NVX runtime。
 - [x] 调研 MXC 1.2.0 的 BaseContainer T1 边界、DSH 模式映射与实测行为（UI、文件系统、ACL、temp、网络、拒绝分类）。
 - [x] 实现 provider/runner 共享的 T1-only 校验；不可用时 fail closed，不降级；host 校验缓存成功结果并合并并发冷启动，runner 每次做请求级 probe。
+- [x] 处理 PTC `code run` 最小环境：provider 每次 `confine()` 读取 Host `LOCALAPPDATA` 并随 payload 传递；runner 缺省时按 Host hint → 用户 `AppData\Local` 兜底（不使用可能指向任意位置的 `TEMP`/`TMP`）；新增 PTC 最小环境真实 MXC、假 SDK、provider per-confine 与路径辅助测试。
 - [x] 把 DSH `SandboxPolicy` 映射为 runner 策略与 MXC `ContainerRequest`（ambient 读、workspace/额外可写根、UI、固定 allow-all 网络、路径校验、卷根拒绝）。
 - [x] 实现 runner：策略解析、Windows argv/命令行转换、继承 stdio、退出码转发、信号处理、dispose。
 - [x] 校准 `denialSignatures`、`runnerFailureRules` 与 `enforcement: partial`；区分启动前失败与工作负载拒绝/退出。
