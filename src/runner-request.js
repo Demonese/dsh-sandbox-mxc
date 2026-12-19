@@ -16,6 +16,7 @@ import {
 } from './paths.js'
 import { deriveLocalAppData } from './local-app-data.js'
 import { validateRunnerPolicy } from './runner-policy.js'
+import { buildControlBridgeArgv } from './subprocess-control.js'
 import { toWindowsCommandLine } from './win32-command.js'
 
 /**
@@ -49,13 +50,17 @@ export const FIXED_UI_POLICY = Object.freeze({ disable: false })
  * @param {readonly string[]} input.argv - exact caller argv.
  * @param {string} input.cwd - runner's current working directory.
  * @param {Record<string, string | undefined>} input.environment - runner environment to forward.
+ * @param {boolean} [input.controlBridge] - wrap argv for the DSH control-channel bridge.
  * @returns {Record<string, unknown>} complete MXC ContainerRequest.
  * @throws {Error} when policy, paths, environment, or argv cannot be enforced.
  */
-export function buildWorkloadRequest({ policy, argv, cwd, environment }) {
+export function buildWorkloadRequest({ policy, argv, cwd, environment, controlBridge = false }) {
   const normalized = validateRunnerPolicy(policy)
 
-  const command = toWindowsCommandLine(argv)
+  // When DSH requests a control channel, MXC launches the in-container bridge;
+  // the bridge receives the caller argv unchanged after `--` and spawns the
+  // real target with a fresh fd 7.
+  const command = toWindowsCommandLine(controlBridge ? buildControlBridgeArgv(argv) : argv)
 
   if (isUncWindowsPath(cwd)) {
     throw new Error('UNC and network working directories are not supported')

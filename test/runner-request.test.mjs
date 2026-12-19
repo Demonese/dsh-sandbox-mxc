@@ -10,6 +10,8 @@ import {
   FIXED_UI_POLICY,
   buildWorkloadRequest,
 } from '../src/runner-request.js'
+import { SUBPROCESS_CONTROL_BRIDGE_PATH } from '../src/subprocess-control.js'
+import { toWindowsCommandLine } from '../src/win32-command.js'
 
 const env = () => ({
   SystemRoot: 'C:\\Windows',
@@ -99,6 +101,53 @@ test('builds a read-only request with ambient read roots, cwd read grant, and fi
   assert.deepEqual(request.environment, env())
   assert.equal(request.timeoutMs, undefined)
   assert.equal(request.containment.config, undefined)
+})
+
+test('wraps the caller in the control bridge when DSH requests a subprocess control channel', {
+  skip: process.platform !== 'win32' && 'Windows filesystem semantics required',
+}, t => {
+  const root = tempTree(t, 'dsh-mxc-request-control-')
+  const workspace = join(root, 'workspace')
+  mkdirSync(workspace)
+  const argv = [
+    'C:\\Program Files\\nodejs\\node.exe',
+    '--max-old-space-size=256',
+    join(workspace, 'worker.js'),
+    'arg with spaces',
+    'say "hello"',
+  ]
+  const environment = {
+    ...env(),
+    DSH_SUBPROCESS_CONTROL: 'pipe',
+  }
+  const request = buildWorkloadRequest({
+    policy: readOnlyPolicy(workspace, [workspace]),
+    argv,
+    cwd: workspace,
+    environment,
+    controlBridge: true,
+  })
+
+  assert.equal(
+    request.command,
+    toWindowsCommandLine([process.execPath, SUBPROCESS_CONTROL_BRIDGE_PATH, '--', ...argv]),
+  )
+  assert.equal(request.environment.DSH_SUBPROCESS_CONTROL, 'pipe')
+  assert.equal(request.environment.SystemRoot, 'C:\\Windows')
+  assert.equal(request.environment.LOCALAPPDATA, 'C:\\Users\\tester\\AppData\\Local')
+  assert.equal(request.workingDirectory, workspace)
+  assert.deepEqual(request.filesystem, {
+    readwritePaths: [],
+    readonlyPaths: [workspace],
+  })
+
+  assert.throws(() => buildWorkloadRequest({
+    policy: readOnlyPolicy(workspace, [workspace]),
+    argv: [],
+    cwd: workspace,
+    environment,
+    controlBridge: true,
+  }), /argv/u)
 })
 
 test('workspace-write honors additional roots and does not add cwd read grants under write roots', {

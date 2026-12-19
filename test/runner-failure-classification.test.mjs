@@ -12,7 +12,7 @@ const hookUrl = pathToFileURL(fileURLToPath(new URL('./support/fake-mxc-hook.mjs
 const runnerPath = fileURLToPath(new URL('../runner.js', import.meta.url))
 const repoPath = fileURLToPath(new URL('..', import.meta.url))
 
-function runFake(t, behavior, argv = ['cmd.exe', '/c', 'exit', '0'], envExtra = {}, policyExtra = {}) {
+function runFake(t, behavior, argv = ['cmd.exe', '/c', 'exit', '0'], envExtra = {}, policyExtra = {}, control = false) {
   const workspace = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-mxc-runner-fake-')))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))
   const log = join(workspace, 'fake-sdk.log')
@@ -31,7 +31,19 @@ function runFake(t, behavior, argv = ['cmd.exe', '/c', 'exit', '0'], envExtra = 
   const result = spawnSync(
     process.execPath,
     ['--import', hookUrl, runnerPath, '--policy', encodeRunnerPolicy(policy), '--', ...argv],
-    { cwd: workspace, env, encoding: 'utf8', windowsHide: true, timeout: 30000 },
+    {
+      cwd: workspace,
+      env,
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 30000,
+      ...control
+        // spawnSync does not accept Node's Windows-only 'overlapped' stdio
+        // mode; this launch never exchanges control bytes before the fake
+        // spawn rejection, so a plain inherited pipe is sufficient here.
+        ? { stdio: ['ignore', 'pipe', 'pipe', 'ignore', 'ignore', 'ignore', 'ignore', 'pipe'] }
+        : {},
+    },
   )
   assert.equal(result.error, undefined)
   const events = existsSync(log)
@@ -72,6 +84,21 @@ test('treats an invalid fake wait result as a lifecycle error instead of exit 0'
 
 test('keeps a fake spawn rejection in the runner startup-failure class', { skip }, t => {
   const { result, events } = runFake(t, 'spawn-reject')
+  assert.equal(result.status, 127)
+  assert.equal(result.stdout, '')
+  assert.equal(result.stderr, 'mxc-runner: fake spawn refused second line\n')
+  assert.deepEqual(events, ['probe', 'spawn'])
+})
+
+test('closes the inherited control socket when a fake control-mode spawn is rejected', { skip }, t => {
+  const { result, events } = runFake(
+    t,
+    'spawn-reject',
+    ['cmd.exe', '/c', 'exit', '0'],
+    { DSH_SUBPROCESS_CONTROL: 'pipe' },
+    {},
+    true,
+  )
   assert.equal(result.status, 127)
   assert.equal(result.stdout, '')
   assert.equal(result.stderr, 'mxc-runner: fake spawn refused second line\n')
