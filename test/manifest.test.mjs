@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { basename, extname, join, relative } from 'node:path'
+import { basename, dirname, extname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 
@@ -87,8 +87,13 @@ test('runtime, metadata, and documentation files are present and listed for pack
     'locale/zh.json',
     'icon.svg',
     'README.md',
+    'docs/INSTALLATION.md',
     'docs/ARCHITECTURE.md',
     'docs/MXC-INTEGRATION.md',
+    'docs/DECISIONS.md',
+    'docs/LIMITATIONS.md',
+    'docs/TESTING.md',
+    'docs/DEVELOPMENT.md',
   ]) {
     assert.equal(existsSync(join(root, path)), true, `${path} must exist`)
   }
@@ -101,6 +106,25 @@ test('runtime, metadata, and documentation files are present and listed for pack
   assert.match(svg, /^<svg\b/)
   assert.match(svg, /viewBox="0 0 36 36"/)
   assert.equal(/<script\b|<text\b|foreignObject/i.test(svg), false, 'icon must be self-contained geometry')
+
+  const markdown = [
+    'README.md',
+    ...readdirSync(join(root, 'docs')).filter(name => name.endsWith('.md')).map(name => `docs/${name}`),
+  ]
+  for (const file of markdown) {
+    const content = readFileSync(join(root, file), 'utf8')
+    for (const match of content.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
+      const target = match[1].trim()
+      if (/^(?:[a-z][a-z0-9+.-]*:|#)/i.test(target)) continue
+      const path = target.split('#')[0]
+      if (path === '') continue
+      assert.equal(
+        existsSync(join(dirname(join(root, file)), path)),
+        true,
+        `${file}: relative link target ${target} does not exist`,
+      )
+    }
+  }
 })
 
 test('locale metadata is complete for both shipped languages', () => {
