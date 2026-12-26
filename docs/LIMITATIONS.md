@@ -1,6 +1,6 @@
 # 限制与验证缺口
 
-当前版本为 `0.1.3`（`@microsoft/mxc-sdk@1.3.0`）；live 安装与 PTC 复测状态见 [TESTING.md](TESTING.md)。本文列出安全与语义限制、与 DSH 及内置 Windows backend 的已知差异，以及尚未覆盖的验证场景。测试命令、自动化覆盖、结果与覆盖率见 [TESTING.md](TESTING.md)；D1–D8 决策及取舍理由见 [DECISIONS.md](DECISIONS.md)；实现与请求细节见 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [MXC-INTEGRATION.md](MXC-INTEGRATION.md)。
+当前版本为 `0.1.3`（`@microsoft/mxc-sdk@1.3.0`）。本文列出安全与语义限制、与 DSH 及内置 Windows backend 的已知差异，以及尚未覆盖的验证场景。测试命令、自动化覆盖、结果与覆盖率见 [TESTING.md](TESTING.md)；D1–D8 决策及取舍理由见 [DECISIONS.md](DECISIONS.md)；实现与请求细节见 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [MXC-INTEGRATION.md](MXC-INTEGRATION.md)。
 
 ## 1. 安全与语义限制
 
@@ -15,11 +15,11 @@
 - **`describe()` 返回 `undefined`**：DSH 的 `SandboxRunner` 联合类型没有 MXC 身份；headless JSON 不呈现 `describe()`/`enforcement`；拒绝结果中的 `[sandbox: file access denied under <mode> mode]` 仍能正确生成。
 - **错误文本**：单行、上限 512 字符（保留 code/message、折叠空白并截断），不输出结构化 details；MXC 启动错误可能包含路径与原生诊断。`cmd.exe` 在中文系统上的本地化/编码拒绝文本可能无法匹配英文 denial 签名（与内置 Windows backend 的方言限制类似）。
 - **warnings 不参与 T1 判定**：`PlatformSupport.isolationWarnings`、`ProbeOutput.warnings` 与 `AvailableBackend.warnings` 仅作可选能力诊断，不作为 T1 事实、不阻断启动；未来 SDK 若用 warnings 表达 tier 降级，升级时需重新评估（当前 warning 来源见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) §2.2）。
-- **DSH 版本声明与验证范围**：`engines.dsh`/peer 声明 `>=0.3.0-rc.1`，但 `0.3.0-rc.1`/`0.3.0-rc.2` 未运行；完整测试在 `0.3.0-rc.3` 与当前 `0.3.0-rc.5` 上通过，`0.3.0-rc.4` 覆盖 `provider`/`policy`/`provider-failure` 的 peer 回退路径。版本矩阵与命令见 [TESTING.md](TESTING.md)，升级后重验清单见 [DEVELOPMENT.md](DEVELOPMENT.md)。
+- **DSH 版本声明与验证范围**：`engines.dsh`/peer 声明 `>=0.3.0-rc.1`，但 `0.3.0-rc.1`/`0.3.0-rc.2` 未运行；完整测试在 `0.3.0-rc.3` 与 `0.3.0-rc.5` 上通过（截至 2026-12-26），`0.3.0-rc.4` 覆盖 `provider`/`policy`/`provider-failure` 的 peer 回退路径。版本矩阵与命令见 [TESTING.md](TESTING.md)，升级后重验清单见 [DEVELOPMENT.md](DEVELOPMENT.md)。
 - **SDK spawn 边界假设**：本插件假设 `spawnWithExtendedOptions` 拒绝代表工作负载未启动/已清除。若 SDK 在原生进程已创建后才抛错（例如 `MxcProcess` 构造失败），runner 无法获得句柄，仍会按启动失败分类，已运行工作负载的清理只能依赖 SDK 的异步释放；该边界未在真实主机观察到。
-- **控制通道的依赖与取舍**：依赖 DSH 以 `'overlapped'` 模式创建并继承 fd 7、插件安装目录在 MXC 只读根下且容器内可读、忽略 target stdin 与 bridge 的额外转发开销（完整说明见 [ARCHITECTURE.md](ARCHITECTURE.md) 6.5）；非 overlapped 的第三方调用方与需要 stdin 的调用方不在支持范围。真实 live PTC `code run` 的复测状态见第 3 节；自动化以真实 MXC + 模拟 DSH 形状 fd 7 覆盖控制通道，见 [TESTING.md](TESTING.md)。
+- **控制通道的依赖与取舍**：依赖 DSH 以 `'overlapped'` 模式创建并继承 fd 7、插件安装目录在 MXC 只读根下且容器内可读、忽略 target stdin 与 bridge 的额外转发开销（完整说明见 [ARCHITECTURE.md](ARCHITECTURE.md) 6.5）；非 overlapped 的第三方调用方与需要 stdin 的调用方不在支持范围。真实 DSH PTC `code run` 端到端的验收状态见第 3 节；自动化以真实 MXC + 模拟 DSH 形状 fd 7 覆盖控制通道，见 [TESTING.md](TESTING.md)。
 - **可写性探测在 T1 下报只读（JDK 与 MXC 的兼容性差异，已实测）**：T1 的 `readwritePaths` 授权只在容器层生效，插件按契约不写任何 NTFS ACE（`needsDaclAugmentation === false`）；工作负载运行在 AppContainer 令牌下，而 Windows 访问检查要求 DACL 中另有授予容器身份（package SID 或 capability SID）的 ACE 才放行。因此 workspace、额外可写根及其下新建的对象上，`Files.isWritable` 与 Win32 `AccessCheck` 一律判为不可写（`AccessCheck` 对读与执行同样拒绝，但 `Files.isReadable` 仍为真），真实写入却正常。实测（MXC `1.3.0`、JDK 25）：workspace、`.gradle`、`.m2` 上 `isWritable=false` 且 `Files.write` 成功；容器自己的 `AC`/`AC\Temp`（带 package SID 的完全控制 ACE 与 Low 标签）为 `true`；JDK zipfs 因此把 jar 判为只读，Loom 合并 Minecraft jar 时抛 `ReadOnlyFileSystemException`。Node 的 `fs.accessSync(W_OK)` 不受影响（实测为真），其他工具的探测行为未系统验证。
-- **上述可写性探测差异不修**：package SID 每轮容器都不同，capability SID 虽跨启动稳定（本机 5 次启动完全一致）但由 MXC 容器共享；让授权对 DACL 可见需要宿主侧写入 ACE，会削弱这些根的按调用策略（含 `read-only`），容器自身也改不了 DACL（`WRITE_DAC` 被拒、`SetNamedSecurityInfo` 静默丢弃）。判定为 JDK 与 MXC 的兼容性问题，不在插件修复范围；需要 JDK/Gradle 类工作负载时在沙箱外运行，或改用内置 `windows-acl`（它把授权写入 DACL，但忽略 `additionalWritableRoots`，见第 2 节）。
+- **上述可写性探测差异不修**：package SID 每轮容器都不同，capability SID 虽跨启动稳定（实测 5 次启动完全一致）但由 MXC 容器共享；让授权对 DACL 可见需要宿主侧写入 ACE，会削弱这些根的按调用策略（含 `read-only`），容器自身也改不了 DACL（`WRITE_DAC` 被拒、`SetNamedSecurityInfo` 静默丢弃）。判定为 JDK 与 MXC 的兼容性问题，不在插件修复范围；需要 JDK/Gradle 类工作负载时在沙箱外运行，或改用内置 `windows-acl`（它把授权写入 DACL，但忽略 `additionalWritableRoots`，见第 2 节）。
 
 ## 2. 与 DSH / 内置 Windows backend 的已知差异
 
@@ -36,7 +36,7 @@
 ## 3. 验证缺口
 
 - **真实模型 key**：DSH 端到端目前使用离线 mock Messages 服务；真实 `DEEPSEEK_API_KEY` 路径未实测。headless 不使用 GUI 已保存凭据，缺 key 会报 `MISSING_CREDENTIAL`；回归入口与 mock 说明见 [TESTING.md](TESTING.md) 第 5 节。
-- **live PTC `code run` 端到端**：live `web` profile 已安装 `0.1.3`，但尚未运行真实 `code run`；自动化只以真实 MXC + 模拟 DSH 形状 fd 7 验证控制通道，不能替代真实 DSH PTC runtime 的端到端验收。
+- **真实 DSH PTC `code run` 端到端**：尚未在真实 DSH PTC runtime 上验收；自动化只以真实 MXC + 模拟 DSH 形状 fd 7 验证控制通道，不能替代端到端验收。
 - **真实互联网**：仅验证了容器访问宿主 loopback；网络固定 allow-all 且无 egress 过滤，真实互联网访问未验证。
 - **日常 Web/Desktop profile 的插件展示与升级流程**：插件详情/UI 呈现、后续升级流程及日常使用体验尚未专项验收；隔离 headless 只提供有限的端到端验证。
 - **路径与文件系统矩阵**：映射网络驱动器（若以盘符形式出现，会被当作本地盘符处理）、`\\?\Volume{GUID}`、`\\?` 扩展本地路径、长路径、8.3 短路径、非 `C:`/`D:` 盘符等未完整验证。UNC（普通/扩展/大小写、解析到 UNC 的目录符号链接）已 fail closed 并有自动化覆盖；额外根自身为 junction 时被 DSH 拒绝已覆盖；可写根内部创建符号链接/junction 指向外部的重解析点逃逸未做专项验证。

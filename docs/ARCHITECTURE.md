@@ -1,6 +1,6 @@
 # 架构与运行流程
 
-本文面向维护者，说明 `@local/dsh-sandbox-mxc` 的目标边界、DSH seam 接入、策略映射（本文是该主题的规范来源）、runner 执行、DSH 子进程控制通道与生命周期模型。范围只覆盖 `ctx.sandbox` seam；`sandbox-policy`、`pwsh-sandbox`、`fs-sandbox` 等消费者保持原样。当前插件版本 `0.1.3`，MXC SDK `1.3.0`；live 安装与 PTC 复测状态见 [TESTING.md](TESTING.md) 与 [DEVELOPMENT.md](DEVELOPMENT.md)。相关文档清单见文末。
+本文面向维护者，说明 `@local/dsh-sandbox-mxc` 的目标边界、DSH seam 接入、策略映射（本文是该主题的规范来源）、runner 执行、DSH 子进程控制通道与生命周期模型。范围只覆盖 `ctx.sandbox` seam；`sandbox-policy`、`pwsh-sandbox`、`fs-sandbox` 等消费者保持原样。当前插件版本 `0.1.3`，MXC SDK `1.3.0`；验证记录见 [TESTING.md](TESTING.md)，版本与发布流程见 [DEVELOPMENT.md](DEVELOPMENT.md)。相关文档清单见文末。
 
 ## 1. 目标与边界
 
@@ -73,7 +73,7 @@ DSH base 中与 sandbox seam 相关的行为：`sandbox`（`@deepseek-ai/dsh-san
 - 缓存是 provider 进程级模块状态，只缓存**成功**的 host/backend 发现；失败不缓存，后续 `confine()` 会重新尝试并 fail closed。缓存粒度是 Node 进程，不是持久配置。
 - 并发冷启动共享同一个在途校验 Promise（single-flight）：多个同时到达的 `confine()` 只执行一次 SDK 加载与 host 预检；在途状态在成功或失败后清除，因此失败后可以重试。
 - 每个调用方都在等待共享校验前后检查自己的 `signal`：单个调用方 abort 不会取消其他调用方共享的校验，它自身以 abort 错误返回。
-- 性能：MXC 的 `getPlatformSupport()` / `getAvailableBackends()` 在本机每次耗时约 2–4 秒；3 个并发冷调用实测约 7.6 秒（修复前约 19.1 秒）。成功校验后，后续调用不再做 host 查询，但 runner 每次仍加载 SDK、构建请求并做数毫秒级的请求级 `probe()`；MXC 容器启动约 0.2–0.5 秒（本机）。真实 DSH headless 的首个受限命令在 host 校验优化前约 16.7 秒，优化后整轮（含 DSH 启动与 mock）约 10.6–11.1 秒；首个受限命令因此明显慢于后续命令。
+- 性能（验证环境实测值，换机器会变）：`getPlatformSupport()` / `getAvailableBackends()` 每次约 2–4 秒；3 个并发冷调用约 7.6 秒（修复前约 19.1 秒）。成功校验后，后续调用不再做 host 查询，但 runner 每次仍加载 SDK、构建请求并做数毫秒级的请求级 `probe()`；MXC 容器启动约 0.2–0.5 秒。真实 DSH headless 的首个受限命令在 host 校验优化前约 16.7 秒，优化后整轮（含 DSH 启动与 mock）约 10.6–11.1 秒；首个受限命令因此明显慢于后续命令。
 - 缓存只覆盖 host/backend 发现，不是对具体请求的保证：runner 每次启动前对实际 `ContainerRequest` 做 `probe()` 并重新校验 T1/UI 事实，host 状态变化后仍会 fail closed。
 
 ### 3.4 返回的执行事实与失败契约
@@ -256,12 +256,12 @@ MXC1（4 字节 ASCII 魔数） | type（1 字节：1=control，2=stderr） | �
 - **控制通道打开失败**：marker 存在但继承的 fd 7 缺失或无效时，按启动前失败处理（见 5.2），工作负载不启动。
 - **真实目标启动失败**：归类见 5.2（bridge 以 `1` 退出、不带 `mxc-runner:` 前缀，避免被误判为 `SANDBOX_UNAVAILABLE`）；target 的正常退出码原样返回。
 - **清理**：直接终止 runner 时，MXC Job 关闭会清理 bridge 与 target，并清理每轮容器 temp/profile。控制模式下 MXC spawn 拒绝时，runner 的 `finally` 会销毁启动前已打开的继承控制 socket，仍按启动前失败分类。
-- **overlapped 依赖**：DSH 必须以 `'overlapped'` 模式创建并继承 fd 7（验证时 DSH `0.3.0-rc.3` 的 `dsh-subprocess-local` 如此；当前 `0.3.0-rc.5` 源码核对仍使用 `'overlapped'`）。普通 `'pipe'` 句柄在 Windows Node 上可能延迟写回调/数据，并可能让 `end()` 阻塞；非 overlapped 的第三方调用方不在支持范围。
+- **overlapped 依赖**：DSH 必须以 `'overlapped'` 模式创建并继承 fd 7（已在 DSH `0.3.0-rc.3` 与 `0.3.0-rc.5` 的 `dsh-subprocess-local` 源码中核对为 `'overlapped'`）。普通 `'pipe'` 句柄在 Windows Node 上可能延迟写回调/数据，并可能让 `end()` 阻塞；非 overlapped 的第三方调用方不在支持范围。
 - **插件目录可读**：bridge 脚本必须由容器内 Node 读取，因此插件安装目录必须位于 MXC 只读根下且容器内可读（ambient 本地盘符根通常已覆盖）；否则 bridge 无法启动。
 - **target stdin**：控制模式不支持 target stdin；DSH PTC runtime 本身以 `stdin: 'ignore'` 启动 worker，因此不影响 `code run`。需要 stdin 的其他控制通道调用方未验证。
 - **额外开销**：相比 inherit，控制模式额外经过一层 Node 进程（bridge）与 MXC stdio pipes，并多一层目标父子关系，启动与转发均有额外开销。
 
-控制通道的验证状态与 live PTC 端到端复测状态见 [TESTING.md](TESTING.md)；相关边界与未验证场景见 [LIMITATIONS.md](LIMITATIONS.md)。
+控制通道的验证状态见 [TESTING.md](TESTING.md)；相关边界与未验证场景（含真实 DSH PTC `code run` 端到端）见 [LIMITATIONS.md](LIMITATIONS.md)。
 
 ## 7. 生命周期、并发、超时与取消
 
@@ -294,7 +294,7 @@ DSH 在 Windows 上不把目标直接放进宿主 Job；`dsh-subprocess-local` �
 ## 8. 相关文档
 
 - [README.md](../README.md)：项目定位、概览与快速入口。
-- [INSTALLATION.md](INSTALLATION.md)：安装、卸载、隔离 profile 与 live profile 操作。
+- [INSTALLATION.md](INSTALLATION.md)：安装、卸载、隔离 profile 验证与升级回滚。
 - [MXC-INTEGRATION.md](MXC-INTEGRATION.md)：MXC T1 的详细判定规则、实测事实、PowerShell 评估与升级记录。
 - [DECISIONS.md](DECISIONS.md)：设计决策及其理由。
 - [LIMITATIONS.md](LIMITATIONS.md)：已知限制、与 DSH 的差异及验证缺口。

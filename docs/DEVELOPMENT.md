@@ -1,10 +1,10 @@
 # 开发与发布
 
-> **状态：** 仓库版本 `0.1.3`，依赖 `@microsoft/mxc-sdk@1.3.0`；发布与 live 安装状态见下文“当前版本与发布状态”。本文件记录开发命令、打包流程、目录职责、版本状态、实现状态与升级重验清单；测试命令细节与结果见 [测试与验证](TESTING.md)，tarball 安装见 [安装与使用](INSTALLATION.md)。
+> **状态：** 仓库版本 `0.1.3`，依赖 `@microsoft/mxc-sdk@1.3.0`；版本与发布流程见下文“当前版本与发布状态”。本文件记录开发命令、打包流程、目录职责、版本状态、实现状态与升级重验清单；测试命令细节与结果见 [测试与验证](TESTING.md)，tarball 安装见 [安装与使用](INSTALLATION.md)。
 
 ## 开发环境
 
-平台、Node.js、DSH 与 MXC SDK 的版本要求见 [安装与使用](INSTALLATION.md) 的“环境要求”（含本机验证版本与 `koffi`/`node-pty` 安装脚本提示）；bundle 仅在 Windows（`win32`）生效，主机 build 要求以运行时探测为准。
+平台、Node.js、DSH 与 MXC SDK 的版本要求见 [安装与使用](INSTALLATION.md) 的“环境要求”；`koffi`/`node-pty` 安装脚本提示见同文“从发布包安装”。bundle 仅在 Windows（`win32`）生效，主机 build 要求以运行时探测为准。
 
 ## 常用命令
 
@@ -16,7 +16,7 @@ npm test
 npm run pack:dist
 ```
 
-- `npm test` 以 `node --test --test-concurrency=1 "test/*.test.mjs"` 串行运行。DSH peer 解析规则、在 MXC 沙箱外运行完整 MXC 集成用例的要求、覆盖率命令与当前验证证据统一见 [测试与验证](TESTING.md)。
+- `npm test` 以 `node --test --test-concurrency=1 "test/*.test.mjs"` 串行运行。DSH peer 解析规则、在 MXC 沙箱外运行完整 MXC 集成用例的要求、覆盖率命令与验证记录统一见 [测试与验证](TESTING.md)。
 - `npm run pack:dist` 生成发布包，流程见下节。
 - Runner 手动 CLI（调试用）：`node runner.js --policy <base64url-json> -- <argv...>`；无效输入的行为见 [测试与验证](TESTING.md) 第 1 节，payload 形状见 [架构与运行流程](ARCHITECTURE.md)。
 - `.gitattributes` 强制 LF；文档存在性、本地链接与行尾由 `test/manifest.test.mjs` 检查，修改后可用 `git add --renormalize .` 与 `git ls-files --eol` 核对。
@@ -28,9 +28,9 @@ npm run pack:dist
 ```
 
 - 脚本实际执行 `npm pack --pack-destination dist --cache .npm-cache`。
-- 产物写入 `dist/local-dsh-sandbox-mxc-<version>.tgz`，版本号取自 `package.json`。当前 `0.1.3` 的包为 `dist/local-dsh-sandbox-mxc-0.1.3.tgz`（已生成）。
+- 产物写入 `dist/local-dsh-sandbox-mxc-<version>.tgz`，版本号取自 `package.json`；`0.1.3` 对应 `dist/local-dsh-sandbox-mxc-0.1.3.tgz`。
 - 打包使用仓库根目录下的 `.npm-cache/`，不依赖全局 npm cache；`dist/` 与 `.npm-cache/` 均被 `.gitignore` 忽略，不进版本库。
-- 使用仓库内 cache 是为了与全局 cache 隔离。历史上受限终端写入全局 cache 曾出现 EPERM，因此脚本固定使用仓库内 cache；这不代表当前环境存在权限问题。
+- 使用仓库内 cache 是为了与全局 cache 隔离：受限终端写入全局 cache 可能失败（曾出现 EPERM），因此脚本固定使用仓库内 cache。
 - 安装 tarball 的命令与 `file:` 依赖说明见 [安装与使用](INSTALLATION.md) 的“从发布包安装”与“升级与回滚”。
 
 ## 目录结构与模块职责
@@ -65,13 +65,18 @@ npm run pack:dist
 
 仓库现有八份文档：[README](../README.md)（仓库根），以及 `docs/` 下的 [安装与使用](INSTALLATION.md)、[架构与运行流程](ARCHITECTURE.md)、[MXC 接入与实测记录](MXC-INTEGRATION.md)、[设计决策](DECISIONS.md)、[已知限制](LIMITATIONS.md)、[测试与验证](TESTING.md)、[开发与发布](DEVELOPMENT.md)。
 
+## 文档约定
+
+- **不写本机状态**：插件安装状态、当前主机与工具版本、构建产物是否存在、本机绝对路径、本机包管理器行为等属于开发环境状态，换一台机器即失效，不写进文档；命令示例用占位符（如 `<仓库路径>`、`<DSH 安装目录>`）。
+- **验证结果只以快照形式记录**：测试结果、覆盖率、实验表、已验证的版本范围、性能数字等必须带环境与日期，并注明换机器或换版本后需重跑；不使用“当前”“本机”口吻。
+- **要求、事实与缺口分开写**：版本要求范围、MXC/DSH 行为事实、设计与流程与环境无关，按正常维护；验证缺口按项目级描述，不挂在具体 profile 或机器上。
+- **改动文档时先分类**：每条陈述先判断属于“要求/事实”（保留）、“验证快照”（带环境与日期）还是“本机状态”（删除）。`test/manifest.test.mjs` 只检查文档存在性、本地链接与行尾，不检查这些约定。
+
 ## 当前版本与发布状态
 
 - 插件版本 `0.1.3`（`package.json`）；MXC SDK 精确锁定为 `1.3.0`（`package-lock.json` 与 `test/manifest.test.mjs` 断言一致）。
-- 发布包 `dist/local-dsh-sandbox-mxc-0.1.3.tgz` 已生成；`dist/` 被 git 忽略。
-- live `web` profile 已安装 `0.1.3`（`file:` 包，安装版本已核对）。
-- live PTC `code run` 端到端仍待复测；该路径的验证记录见 [测试与验证](TESTING.md)。
-- 当前验证证据见 [测试与验证](TESTING.md)，已知限制与缺口见 [已知限制](LIMITATIONS.md)。
+- 发布包为 `dist/local-dsh-sandbox-mxc-0.1.3.tgz`，由 `npm run pack:dist` 生成；`dist/` 被 git 忽略，不随仓库分发。
+- 验证记录见 [测试与验证](TESTING.md)，已知限制与缺口见 [已知限制](LIMITATIONS.md)。
 
 ## 版本历史
 
@@ -87,15 +92,15 @@ npm run pack:dist
 已完成：
 
 - [x] 0.1.0–0.1.3 各版本里程碑见上方“版本历史”；实现细节见 [架构与运行流程](ARCHITECTURE.md)。
-- [x] MXC 1.2.0 调研与 1.3.0 升级核对（T1 边界、UI/文件系统/ACL/temp/网络、typed V1、环境变量覆盖限制与 dev-only services；无破坏性变化，见 [MXC 接入与实测记录](MXC-INTEGRATION.md)）。
+- [x] MXC 1.2.0 调研与 1.3.0 升级核对（T1 边界、UI/文件系统/ACL/temp/网络、Node/OS 要求与可选 NVX runtime、typed V1、环境变量覆盖限制与 dev-only services；无破坏性变化，见 [MXC 接入与实测记录](MXC-INTEGRATION.md)）。
 - [x] 校准 `denialSignatures`、`runnerFailureRules` 与 `enforcement: partial`，区分启动前失败与工作负载退出/拒绝。
 - [x] `describe()` 保持 `undefined`（见 [设计决策](DECISIONS.md) D7）。
 - [x] 评估 `pwsh -EncodedCommand` 后未采用，保留通用 Windows 命令行序列化（见 [MXC 接入与实测记录](MXC-INTEGRATION.md) §3.7）。
-- [x] 全部验证范围与当前证据（单元、假 SDK、真实 MXC 集成、隔离 headless 离线 mock、完整测试与覆盖率）见 [测试与验证](TESTING.md)。
+- [x] 全部验证范围与证据（单元、假 SDK、真实 MXC 集成、隔离 headless 离线 mock、完整测试与覆盖率）见 [测试与验证](TESTING.md)。
 
 仍待完成：
 
-- [ ] live PTC `code run` 端到端复测（该路径尚未验收，见 [测试与验证](TESTING.md) 第 3 节）。
+- [ ] 真实 DSH PTC `code run` 端到端验收（尚未验收，见 [测试与验证](TESTING.md) 第 7 节）。
 - [ ] MXC 专属 Config Schema（读取范围、额外只读根、网络、deny 列表、内部 timeout 等）；当前为固定决策实现，见 [设计决策](DECISIONS.md) D6。
 - [ ] 补齐 [已知限制](LIMITATIONS.md) 第 3 节所列验证缺口的完整矩阵（真实模型 key、真实互联网、路径矩阵、崩溃/启动窗口、重解析点逃逸、DSH Job 超时自动化）。
 - [ ] DSH 上游提供 MXC runner 身份后再评估 `describe()` 的返回值。
@@ -120,11 +125,11 @@ npm run pack:dist
 
 ## 参考资料与开发入口
 
-- DSH 安装版本文档（本机 `D:\DevelopmentTool\nodejs\node_modules\@deepseek-ai\dsh\docs`）：`docs/subsystems/sandbox.md`、`docs/user/develop/basic/publish.md`、`docs/config-catalog.md`、`docs/tool-catalog.md`。
+- DSH 随包文档（`<DSH 安装目录>/node_modules/@deepseek-ai/dsh/docs`）：`docs/subsystems/sandbox.md`、`docs/user/develop/basic/publish.md`、`docs/config-catalog.md`、`docs/tool-catalog.md`。
 - `@deepseek-ai/dsh-sandbox`：`SandboxProvider`、`ConfinedArgv`、`SandboxUnavailableError`、`SandboxInvalidRootError`。
 - `@deepseek-ai/dsh-sandbox-local`：内置 Windows ACL backend（`windows-acl`）的替换目标。
 - Microsoft MXC：<https://github.com/microsoft/mxc>、<https://learn.microsoft.com/windows/apps/develop/mxc/>、<https://www.npmjs.com/package/@microsoft/mxc-sdk>。
-- MXC 专项调研来源（本地 MXC checkout 文档、SDK CHANGELOG、源码引用等）见 [MXC 接入与实测记录](MXC-INTEGRATION.md)，本文件不重复。
+- MXC 专项调研来源（上游仓库文档、SDK CHANGELOG、源码引用等）见 [MXC 接入与实测记录](MXC-INTEGRATION.md)，本文件不重复。
 - 本仓库文档：见下方相关文档。
 
 ## 相关文档

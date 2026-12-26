@@ -2,13 +2,13 @@
 
 本文只记录与 Microsoft Execution Containers（MXC）直接相关的事实：BaseContainer（T1）判定与 fail-closed、MXC 1.2.0 实测行为、DSH → MXC 请求字段与约束、1.2.0 → 1.3.0 升级记录及调研来源。DSH 模式到读写根的规范映射见 [ARCHITECTURE.md](ARCHITECTURE.md) 的“策略映射与 runner payload”；安装与使用见 [README.md](../README.md) 与 [INSTALLATION.md](INSTALLATION.md)；决策记录见 [DECISIONS.md](DECISIONS.md)；安全限制与验证缺口见 [LIMITATIONS.md](LIMITATIONS.md)；测试分类、结果与覆盖率见 [TESTING.md](TESTING.md)；模块职责、打包与升级重验清单见 [DEVELOPMENT.md](DEVELOPMENT.md)。本文不重复这些内容。
 
-> **当前状态：** 仓库版本 `0.1.3`，依赖精确锁定 `@microsoft/mxc-sdk@1.3.0`；测试基线与 live 安装/PTC 复测状态见 [TESTING.md](TESTING.md)。
+> **当前状态：** 仓库版本 `0.1.3`，依赖精确锁定 `@microsoft/mxc-sdk@1.3.0`；测试基线见 [TESTING.md](TESTING.md)，验证缺口见 [LIMITATIONS.md](LIMITATIONS.md)。
 
 ## 1. 验证对象与口径
 
-- **MXC 1.2.0 基线**（0.1.2 历史验证环境）：`@microsoft/mxc-sdk@1.2.0`；本地 MXC checkout `D:\Project\sandbox\mxc`（tag `v1.2.0`，commit `d666552e`，2026-12-04）；DSH `0.3.0-rc.3`；Windows 11 26H2 build `26300.10248`；Node `v26.15.0`。
-- **MXC 1.3.0 升级**：`@microsoft/mxc-sdk@1.3.0`；本地 MXC checkout（tag `v1.3.0`，commit `6ed7dd96`，2026-12-18）；当前主机 DSH `0.3.0-rc.5`；已核对其 `dsh-subprocess-local` 仍以 `'overlapped'` 创建 fd 7。2026-12-26 在 MXC 沙箱外、独立 `DSH_HOME` 中完成完整测试。
-- 除非特别说明，本文“实测”指本机真实运行 MXC/DSH 的结果；DSH 端到端验证使用离线 mock 模型，未使用真实模型 key。真实互联网、映射网络驱动器、可写根内重解析点逃逸与 live PTC `code run` 等未验证项见 [LIMITATIONS.md](LIMITATIONS.md)。
+- **MXC 1.2.0 基线**（0.1.2 历史验证环境）：`@microsoft/mxc-sdk@1.2.0`；对照 MXC 上游仓库 tag `v1.2.0`（commit `d666552e`，2026-12-04）；DSH `0.3.0-rc.3`；Windows 11 26H2 build `26300.10248`；Node `v26.15.0`。
+- **MXC 1.3.0 升级**：`@microsoft/mxc-sdk@1.3.0`；对照 MXC 上游仓库 tag `v1.3.0`（commit `6ed7dd96`，2026-12-18）；DSH `0.3.0-rc.5`；已核对其 `dsh-subprocess-local` 仍以 `'overlapped'` 创建 fd 7。2026-12-26 在 MXC 沙箱外、独立 `DSH_HOME` 中完成完整测试。
+- 除非特别说明，本文“实测”指在上述验证环境中真实运行 MXC/DSH 的结果；DSH 端到端验证使用离线 mock 模型，未使用真实模型 key。真实互联网、映射网络驱动器、可写根内重解析点逃逸与真实 DSH PTC `code run` 端到端等未验证项见 [LIMITATIONS.md](LIMITATIONS.md)。
 
 ## 2. T1 判定与 fail-closed
 
@@ -16,7 +16,7 @@
 
 - `getPlatformSupport()`：`isSupported: true`；`availableMethods` 含 `processcontainer`、`isolation_session`、`hyperlight`、`wslc`；`isolationTier: 'base-container'`。
 - `getPlatformSupport().uiCapabilities`：10 项 UI 限制能力全部为 `true`：`canBlockClipboardRead`、`canBlockClipboardWrite`、`canBlockInputInjection`、`canBlockInputMethodChanges`、`canBlockExternalUiObjects`、`canBlockGlobalUiNamespace`、`canBlockDesktopSwitching`、`canBlockLogoffOrShutdown`、`canBlockSystemParameterChanges`、`canBlockDisplaySettingsChanges`；`isolationWarnings` 缺失（probe 无 warning）。
-- `getAvailableBackends()`：本机只有 `processcontainer` 报告 `tier: 'base-container'`；其 `capabilities` 含 `ingressHostLoopbackAllow` 等；`warnings` 为空。
+- `getAvailableBackends()`：验证环境只有 `processcontainer` 报告 `tier: 'base-container'`；其 `capabilities` 含 `ingressHostLoopbackAllow` 等；`warnings` 为空。
 - `probe(request)`：对显式 `containment: { type: 'processcontainer' }` 的请求返回 `tier: 'base-container'`、`needsDaclAugmentation: false`、`probes.baseContainerApiPresent: true`、`probes.baseContainerSupportsIngressHostLoopbackAllow: true`、`probes.uiCapabilities` 全为 `true`、`warnings: []`。
 - SDK 1.2.0 没有 AppContainer/BFS 或 host-DACL fallback 路径；本插件仍显式校验 tier 与 `needsDaclAugmentation`，防止未来版本或主机差异造成静默降级。
 - 必须显式传 `containment: { type: 'processcontainer' }`；不要使用抽象 `process` 或 `wslc`/`isolation_session`/`hyperlight`/`microvm`/`windows_sandbox`。
@@ -49,26 +49,26 @@ runner 每次启动前对实际构建的 `ContainerRequest` 调用 `probe(reques
 
 ### 2.4 为什么 runner 不重复 host 发现
 
-MXC 的 `getPlatformSupport()`/`getAvailableBackends()` 在本机每次约 2–4 秒；若 provider 与 runner 都做 host 发现，每条命令会额外增加约 8 秒。实际实现中 provider 在进程内缓存**成功**的 host 校验，runner 只做毫秒级的请求级 `probe()`，直接校验本次工作负载实际会获得的 tier、DACL、BaseContainer API、loopback 与 UI 事实，因此主机状态变化时仍会 fail closed。缓存粒度、single-flight、并发实测与 abort 语义见 [ARCHITECTURE.md](ARCHITECTURE.md) 的“Host 校验缓存、并发与 abort”。
+MXC 的 `getPlatformSupport()`/`getAvailableBackends()` 每次约 2–4 秒（验证环境实测）；若 provider 与 runner 都做 host 发现，每条命令会额外增加约 8 秒。实际实现中 provider 在进程内缓存**成功**的 host 校验，runner 只做毫秒级的请求级 `probe()`，直接校验本次工作负载实际会获得的 tier、DACL、BaseContainer API、loopback 与 UI 事实，因此主机状态变化时仍会 fail closed。缓存粒度、single-flight、并发实测与 abort 语义见 [ARCHITECTURE.md](ARCHITECTURE.md) 的“Host 校验缓存、并发与 abort”。
 
 ### 2.5 启动失败分类摘要
 
 完整分类表见 [ARCHITECTURE.md](ARCHITECTURE.md) 的“启动前失败与已启动后错误”；本节只记录 MXC 侧实测与摘要：
 
-- **启动前**（单行 `mxc-runner: <detail>`、退出码 `127`、工作负载不启动）：本机实测缺失可执行文件时 stderr 形如 `mxc-runner: backend_error: CreateProcessW failed ...`，未观察到可运行的工作负载残留。provider 的完整 wrapper 命令行超限也在 host 校验与启动前拒绝（见 §4.2）。
+- **启动前**（单行 `mxc-runner: <detail>`、退出码 `127`、工作负载不启动）：实测缺失可执行文件时 stderr 形如 `mxc-runner: backend_error: CreateProcessW failed ...`，未观察到可运行的工作负载残留。provider 的完整 wrapper 命令行超限也在 host 校验与启动前拒绝（见 §4.2）。
 - **启动后与控制通道**：`wait()` 或控制模式 bridge proxy 已启动后的错误为中性 `mxc: workload lifecycle error: ...`、退出码 `1`；工作负载自身退出码（包括 127、`0xC0000142` 等）原样转发，不会被 DSH 误判为启动失败；marker 存在但继承的 fd 7 缺失/无效时为启动前失败。
 
 ## 3. MXC 实测事实
 
-以下事实来自 MXC 1.2.0 本机验证（Windows 11 26H2 build `26300.10248`）；1.3.0 的升级核对见 §2.1，未在 1.3.0 单独复核的语义会就地注明。完整实验表与测试覆盖见 [TESTING.md](TESTING.md)。
+以下事实来自 MXC 1.2.0 验证（Windows 11 26H2 build `26300.10248`）；1.3.0 的升级核对见 §2.1，未在 1.3.0 单独复核的语义会就地注明。完整实验表与测试覆盖见 [TESTING.md](TESTING.md)。
 
 ### 3.1 UI
 
 - MXC `ui` 默认全拒绝（Win32k 禁用）时，`node.exe`、`pwsh.exe`、.NET 程序以 `0xC0000142`（`STATUS_DLL_INIT_FAILED`）退出。
-- 本机实测：`ui: { disable: false }` 下 `node.exe`、`cmd.exe`、`pwsh.exe`、.NET 均可启动；clipboard/input injection 保持默认拒绝。
+- 实测：`ui: { disable: false }` 下 `node.exe`、`cmd.exe`、`pwsh.exe`、.NET 均可启动；clipboard/input injection 保持默认拒绝。
 - 请求固定 `ui: { disable: false }`；这是 DSH shell 可工作的硬性前提，也是用户已确认的安全取舍（见 [DECISIONS.md](DECISIONS.md)）。
-- 请求不设置其余 UI 字段，依赖 MXC/typed V1 的默认拒绝：clipboard `none`、injection/IME 关闭、isolation `container`、`desktopSystemControl` 关闭、`systemSettings` `none`；本机 host 报告对应的 10 项 `uiCapabilities` 全为可强制（能力要求见 §2.2/§2.3）。
-- probe 的 `warnings`/`isolationWarnings` 在本机为空；告警仅作操作诊断（来源与语义见 §2.2），不替代显式 T1/UI 校验。
+- 请求不设置其余 UI 字段，依赖 MXC/typed V1 的默认拒绝：clipboard `none`、injection/IME 关闭、isolation `container`、`desktopSystemControl` 关闭、`systemSettings` `none`；验证环境 host 报告对应的 10 项 `uiCapabilities` 全为可强制（能力要求见 §2.2/§2.3）。
+- probe 的 `warnings`/`isolationWarnings` 在验证环境为空；告警仅作操作诊断（来源与语义见 §2.2），不替代显式 T1/UI 校验。
 
 ### 3.2 文件系统
 
@@ -77,8 +77,8 @@ MXC 的 `getPlatformSupport()`/`getAvailableBackends()` 在本机每次约 2–4
 - UNC/网络路径在 workspace、写根或 cwd 层面被直接拒绝（fail closed）：普通 `\\server\share`、`//server/share`、扩展 `\\?\UNC\...`，大小写不敏感；解析到 UNC 的目录符号链接同样拒绝。此前对 `\\localhost\C$` 子目录“尽量加入只读根”的行为已移除，因为 MXC/CMD 的报错不匹配 denial 签名，且无法可靠保证语义。
 - 额外根自身是 junction/符号链接时由 DSH 拒绝；可写根内部再创建指向外部的链接后的写入行为未做专项逃逸验证（见 [LIMITATIONS.md](LIMITATIONS.md)）。
 - 宿主目录上的 `ALL_APPLICATION_PACKAGES` 隐式写 ACE 可绕过显式只读策略：给目录授予该 ACE 后，即使 `readwritePaths: []` 也可写。MXC 的 `deniedPaths` 可覆盖它，但本版本不使用 `deniedPaths`；因此 `enforcement: partial` 是真实结论。
-- 本机 `cmd.exe` 的本地化拒绝文本可能不匹配英文 denial 签名；Node/PowerShell 的英文 `Access to the path ... is denied` 可匹配。这与内置 Windows backend 的方言限制类似。
-- DSH 传入的 `--add-dir`/额外根必须是物理目录路径；8.3 短路径或符号链接在 DSH 层被拒绝（本机 `--add-dir` 短路径返回 `SandboxInvalidRootError`），本插件也会校验写根的物理路径一致性。
+- 中文系统上 `cmd.exe` 的本地化拒绝文本可能不匹配英文 denial 签名；Node/PowerShell 的英文 `Access to the path ... is denied` 可匹配。这与内置 Windows backend 的方言限制类似。
+- DSH 传入的 `--add-dir`/额外根必须是物理目录路径；8.3 短路径或符号链接在 DSH 层被拒绝（`--add-dir` 短路径返回 `SandboxInvalidRootError`），本插件也会校验写根的物理路径一致性。
 - 1.2.0 实测的 `readonlyPaths` 卷根级联读在 1.3.0 升级后尚未单独复核；1.3.0 核对与测试结果见 §2.1。
 
 ### 3.3 环境与临时目录
@@ -86,7 +86,7 @@ MXC 的 `getPlatformSupport()`/`getAvailableBackends()` 在本机每次约 2–4
 - 每次 MXC 运行由 PSEC 把 `TEMP`、`TMP`、`LOCALAPPDATA` 重定向到每轮容器 profile：`%LOCALAPPDATA%\Packages\sandbox.{GUID}\AC`，temp 在其 `\AC\Temp`。调用方传入的 `TEMP`/`TMP` 不生效；容器 temp/profile 即使 `readwritePaths: []` 仍可写。
 - 正常退出后该 profile 目录被清理；直接终止 runner 后也断言工作负载心跳停止且 profile/temp 被清理；三并发工作负载获得 3 个不同 profile。每轮 profile 不跨调用保留。
 - 环境需包含 `SYSTEMROOT`；`LOCALAPPDATA` 缺失时的补齐机制（provider 读取 Host 值、runner 兜底、`TEMP`/`TMP` 不参与、调用方优先、空值拒绝）见 [ARCHITECTURE.md](ARCHITECTURE.md) 4.1“环境”一行。
-- 本机 `process.env` 键名为 `SystemRoot`、`LOCALAPPDATA`；MXC 大小写不敏感接受；runner 大小写不敏感校验必需变量并原样转发键名。缺失/空值的具体错误文案见 [ARCHITECTURE.md](ARCHITECTURE.md) 5.3（均以 `mxc-runner:` + 127 启动前拒绝）。
+- Windows 环境变量键名大小写不敏感（验证环境中的键名为 `SystemRoot`、`LOCALAPPDATA`）；MXC 大小写不敏感接受；runner 大小写不敏感校验必需变量并原样转发键名。缺失/空值的具体错误文案见 [ARCHITECTURE.md](ARCHITECTURE.md) 5.3（均以 `mxc-runner:` + 127 启动前拒绝）。
 - PTC `code run` 背景：DSH PTC 的 worker 只保留 `PATH`/`PATHEXT`/`SYSTEMROOT`/`WINDIR`/`TEMP`/`TMP`，其余环境变量被清空（`dsh-ptc-runtime-node` 的 `STARTUP_ENVIRONMENT_NAMES`）。此前本插件要求 `LOCALAPPDATA` 必须由调用方提供，导致 `code run` 在 PTC worker 启动前即以 `Node process exited (127, signal null): mxc-runner: environment is missing required MXC variable LOCALAPPDATA` 失败；该文案来自本插件 runner，并非 MXC 原生错误。MXC 的 `environment` 字段支持追加/覆盖，但追加发生在 runner 构建请求阶段，无法恢复已被 DSH 上游裁掉的值；因此需要 provider 侧读取 Host 真值并跨进程传递。`inheritDefaultEnvironment` 仍保持 `false`。
 - `SystemRoot` 缺失/为空分支只能由单测/假 SDK 覆盖：Node v26 会重注入 `SYSTEMROOT`，空/缺失时 node.exe 自身先以 134 崩溃，无法从外部构造真实 runner 场景。
 - 实测边界：PTC 最小环境（只带 `PATH`/`PATHEXT`/`SystemRoot`/`WINDIR`/`TEMP`/`TMP`）在 provider 提供 Host `LOCALAPPDATA` 时已启动真实 MXC 的 Node 工作负载，且 PSEC 仍将工作负载内的 `LOCALAPPDATA`/`TEMP`/`TMP` 重写为每轮容器 profile；provider 单测验证连续两次 `confine()` 会读取变化后的 Host 值；控制模式下该最小环境也已由真实 MXC 集成测试验证（`runner-control.test.mjs`）。
@@ -118,7 +118,7 @@ MXC 的 `getPlatformSupport()`/`getAvailableBackends()` 在本机每次约 2–4
 
 ### 3.7 PowerShell 行为与 `-EncodedCommand` 评估
 
-DSH 的 pwsh 执行器固定用 `[executable, '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', ENCODING_PREAMBLE + command]` 启动，命令文本是单个 argv 元素。理论上可把最后一个参数改为 `-EncodedCommand <base64(UTF-16LE(script))>`，从而消除 PowerShell 脚本在 MXC 命令行里的引号转义。已评估但**未采用**，依据如下（本机 pwsh 7.6.11、Windows PowerShell 5.1.26100.10248）：
+DSH 的 pwsh 执行器固定用 `[executable, '-NoLogo', '-NoProfile', '-NonInteractive', '-Command', ENCODING_PREAMBLE + command]` 启动，命令文本是单个 argv 元素。理论上可把最后一个参数改为 `-EncodedCommand <base64(UTF-16LE(script))>`，从而消除 PowerShell 脚本在 MXC 命令行里的引号转义。已评估但**未采用**，依据如下（验证环境 pwsh 7.6.11、Windows PowerShell 5.1.26100.10248）：
 
 | 检查 | 结果 |
 | --- | --- |
@@ -210,7 +210,7 @@ runner 实际生成的 `ContainerRequest` 示例（workspace-write）：
 
 ## 5. 1.2.0 → 1.3.0 升级记录
 
-升级对象：`@microsoft/mxc-sdk@1.3.0`，对照本地 MXC checkout `D:\Project\sandbox\mxc`（1.2.0 基线 tag `v1.2.0`/commit `d666552e`，2026-12-04；1.3.0 tag `v1.3.0`/commit `6ed7dd96`，2026-12-18）。本插件调用点无需改动。
+升级对象：`@microsoft/mxc-sdk@1.3.0`，对照 MXC 上游仓库（1.2.0 基线 tag `v1.2.0`/commit `d666552e`，2026-12-04；1.3.0 tag `v1.3.0`/commit `6ed7dd96`，2026-12-18）。本插件调用点无需改动。
 
 - **typed V1 兼容**：`getPlatformSupport`/`getAvailableBackends`/`probe`/`spawnWithExtendedOptions` 与 `MxcProcess` 的 typed V1 接口、V1 wire、T1 探测字段（tier、DACL、BaseContainer API、loopback、10 项 UI 能力）和 ProcessContainer 的 `stdio: 'inherit' | 'pipes'` 支持均无破坏性变化；1.2.0 下的 136 项测试基线保持不变。
 - **环境变量覆盖限制（安全）**：`MXC_FFI_DIR` 必须为完全限定路径，相对路径/根相对/卷相对路径会直接导致原生库加载失败；`MXC_BIN_DIR` 仅完全限定路径生效，否则被忽略。仓库与插件未引用这两个变量；外部测试/CI 若设置需改为绝对路径或移除。
@@ -224,13 +224,13 @@ runner 实际生成的 `ContainerRequest` 示例（workspace-write）：
 
 - MXC 官方：<https://github.com/microsoft/mxc>、<https://learn.microsoft.com/windows/apps/develop/mxc/>、快速入门 <https://learn.microsoft.com/windows/apps/develop/mxc/quickstart>
 - Node SDK：<https://www.npmjs.com/package/@microsoft/mxc-sdk>
-- 本地 MXC checkout（只读调研）：`D:\Project\sandbox\mxc`（`v1.2.0` 为实测基线，`v1.3.0` 为升级评估）
+- MXC 上游仓库（只读调研）：`v1.2.0` 为实测基线，`v1.3.0` 为升级评估
   - `docs/backends/process-container/filesystem.md`、`os-version-support.md`、`networking.md`、`UIPolicy_Schema.md`
   - `docs/backends/process-container/common-filesystem-baseline.json`、`docs/troubleshooting.md`、`docs/learning-mode.md`
   - `docs/containment-policy/1.0.0/policy.md`、`docs/development/plans/backend-support-probe-api.md`
   - `tests/regression_tests/test_cases/Invoke-Issue1109-BaseContainerVolumeRoot.ps1`
   - 1.3.0 升级评估：`sdk/node/CHANGELOG.md`、`sdk/node/README.md`、`sdk/node/src/v1/platform.ts`、`sdk/node/src/native-library.ts`、`docs/api-reference/node/v1/api.md`、`docs/backends/process-container/process-termination.md`、`docs/schema.md`
-- DSH 安装版本文档（`D:\DevelopmentTool\nodejs\node_modules\@deepseek-ai\dsh\docs` 中的 `subsystems/sandbox.md`、`user/develop/basic/publish.md`、`config-catalog.md`、`tool-catalog.md`）与运行时源码（`dsh-subprocess-local` / `dsh-win32-process`、`dsh-pwsh-local` / `dsh-tool-pwsh`、`dsh-sandbox`）的调研来源见 [DEVELOPMENT.md](DEVELOPMENT.md)。
+- DSH 随包文档（`<DSH 安装目录>/node_modules/@deepseek-ai/dsh/docs` 中的 `subsystems/sandbox.md`、`user/develop/basic/publish.md`、`config-catalog.md`、`tool-catalog.md`）与运行时源码（`dsh-subprocess-local` / `dsh-win32-process`、`dsh-pwsh-local` / `dsh-tool-pwsh`、`dsh-sandbox`）的调研来源见 [DEVELOPMENT.md](DEVELOPMENT.md)。
 - 本仓库：[README.md](../README.md)、[ARCHITECTURE.md](ARCHITECTURE.md)；其他主题文档见下节。
 
 ## 7. 相关文档
