@@ -30,10 +30,11 @@ function isDeviceNamespacePath(normalized) {
 }
 
 /**
- * Whether a value is an absolute Windows path free of NUL bytes.
+ * Whether a value is an absolute Windows path free of NUL bytes and outside
+ * device or unsupported extended namespaces.
  *
  * @param {unknown} value - candidate path.
- * @returns {boolean} true for an absolute Windows path.
+ * @returns {boolean} true for an absolute Windows filesystem path.
  */
 export function isAbsoluteWindowsPath(value) {
   if (typeof value !== 'string' || value.length === 0 || value.includes('\0') || !windowsPath.isAbsolute(value)) {
@@ -215,11 +216,13 @@ export function canonicalizeExistingDirectory(value) {
 }
 
 /**
- * Enumerate existing local drive roots (`C:\`, `D:\`, ...).
+ * Enumerate existing drive-letter roots (`C:\`, `D:\`, ...).
  *
  * These are the ambient readable roots for the approved read-anywhere read
  * model. Only drive roots that currently stat as directories are returned;
  * removable drives with no media and disconnected mappings are skipped.
+ * Connected mapped network drives are included because they appear as drive
+ * letters.
  *
  * @returns {string[]} canonical drive-root spellings.
  */

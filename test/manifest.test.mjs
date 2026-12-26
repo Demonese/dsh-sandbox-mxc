@@ -9,7 +9,7 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const readJson = path => JSON.parse(readFileSync(join(root, path), 'utf8'))
 const pkg = readJson('package.json')
 
-/** List repository files without descending into generated or VCS directories. */
+/** List repository files without descending into `.git` or `node_modules`. */
 function listFiles(dir, files = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {

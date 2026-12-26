@@ -4,12 +4,13 @@
  * DSH can ask its subprocess layer for a private byte stream alongside stdin,
  * stdout, and stderr (DSH PTC uses it for its worker RPC). On Windows that
  * stream is a pipe inherited at file descriptor 7, announced by
- * `DSH_SUBPROCESS_CONTROL=pipe`. Because our runner is the direct child of that
- * launcher, it owns the descriptor. MXC's ProcessContainer exposes only
- * standard input, output, and error to a workload, so an MXC workload cannot
- * inherit arbitrary descriptors. Control-mode launches therefore run
- * `control-bridge.js` inside MXC; the bridge creates a fresh fd 7 for the real
- * target and relays bytes over MXC's stdio pipes.
+ * `DSH_SUBPROCESS_CONTROL=pipe`. DSH spawns the runner as its subprocess
+ * target with fd 7 inherited, so the runner owns the descriptor. MXC's
+ * ProcessContainer exposes only standard input, output, and error to a
+ * workload, so an MXC workload cannot inherit arbitrary descriptors.
+ * Control-mode launches therefore run `control-bridge.js` inside MXC; the
+ * bridge creates a fresh fd 7 for the real target and relays bytes over MXC's
+ * stdio pipes.
  */
 import { Socket } from 'node:net'
 import { fileURLToPath } from 'node:url'

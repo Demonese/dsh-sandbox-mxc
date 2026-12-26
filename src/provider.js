@@ -14,8 +14,8 @@
  *    the partial-enforcement fact, Windows denial signatures, and startup
  *    failure rules DSH consumers need.
  *
- * `describe()` is intentionally inherited from `SandboxProvider` and returns
- * `undefined`: DSH's `SandboxRunner` union currently has no custom/MXC
+ * `describe()` is intentionally inherited from `SandboxProvider` and resolves
+ * to `undefined`: DSH's `SandboxRunner` union currently has no custom/MXC
  * identity, so this provider must not claim one of the built-in runners.
  */
 import { fileURLToPath } from 'node:url'
@@ -104,7 +104,8 @@ export class MxcSandboxProvider extends SandboxProvider {
 
     // Read on every confine(): an environment scrub affects only the spawned
     // consumer process, while the Host's process.env stays authoritative for
-    // values that must survive into the runner (PTC code run drops it).
+    // values that must survive into the runner (PTC code run workers drop
+    // LOCALAPPDATA from their startup environment).
     const payload = withHostLocalAppData(buildRunnerPolicy(policy))
     const encodedPolicy = encodeRunnerPolicy(payload)
     // DSH spawns the wrapper line, not the caller argv alone. Verify the

@@ -13,10 +13,11 @@
  * caller in `src/control-bridge.js` inside MXC and proxies the inherited fd 7
  * to the bridge over MXC stdio pipes. The provider owns the expensive
  * host/backend discovery; probing the request here is fast and reflects the
- * actual launch. Any failure before the workload starts uses the runner-failure
- * contract in `src/contract.js` (`mxc-runner: ` prefix, exit 127). Failures
- * after start never emit that prefix, so DSH cannot misclassify a workload as
- * a startup failure.
+ * actual launch. Any failure before `spawnWithExtendedOptions` returns uses the
+ * runner-failure contract in `src/contract.js` (`mxc-runner: ` prefix, exit
+ * 127). Failures after it returns never emit that prefix, so DSH does not
+ * misclassify a workload as a startup failure. Treating a rejected spawn as a
+ * pre-start failure assumes the SDK has not left a running workload.
  */
 import { RUNNER_FAILURE_EXIT, RUNNER_FAILURE_PREFIX } from './src/contract.js'
 import { runBridgedWorkload } from './src/control-proxy.js'
@@ -30,7 +31,7 @@ import {
 } from './src/subprocess-control.js'
 import { loadMxcSdk, probeBaseContainerRequest } from './src/t1.js'
 
-/** Set only after an MXC workload process has actually been created. */
+/** Set only after `spawnWithExtendedOptions` has returned a handle. */
 let started = false
 
 /** Caller-visible signal values, when a console delivers one to the runner. */
@@ -78,7 +79,7 @@ async function run() {
 
   let controlSocket
   if (controlRequested) {
-    // The runner is DSH's direct child, so fd 7 is inherited here. Open it
+    // The runner is DSH's spawned target, so it inherits fd 7 here. Open it
     // before the MXC launch so the pipe is owned for the whole workload life.
     controlSocket = openSubprocessControlChannel()
     // The proxy installs the real error handler. Keep an early error from

@@ -3,8 +3,9 @@
  *
  * Usage: node --import fake-mxc-hook.mjs provider-failure-scenario.mjs <mode> <workspace>
  *
- * Modes: host-unsupported, platform-throw, backends-throw, import-fail,
- * concurrent-good, concurrent-failure, wrapper-limit, abort-during-verification.
+ * Modes: host-unsupported, platform-throw, backends-throw, ui-unsupported,
+ * import-fail, concurrent-good, concurrent-failure, wrapper-limit,
+ * abort-during-verification.
  */
 import { findDshRuntimeRoot, registerDshPeers } from './dsh-runtime.mjs'
 
