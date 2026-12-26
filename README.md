@@ -2,7 +2,7 @@
 
 用 Microsoft Execution Containers（MXC）**BaseContainer（T1）**实现替换 DeepSeek Harness（DSH）在 Windows 上的内置沙箱提供方（`windows-acl`）。本仓库包含可用的 provider 与 runner：受限命令通过 MXC ProcessContainer 启动，不满足 T1 条件时一律 fail closed，不回退到未受限执行或其他 backend。
 
-> **状态：已实现；仓库版本 0.1.2 包含 PTC `code run` 的两项修复：0.1.1 补齐 `LOCALAPPDATA`，0.1.2 桥接 DSH 子进程控制通道（fd 7）。** 当前工作树通过 136 项自动化测试（单元、假 SDK 失败分类、真实 MXC 集成、DSH 形状控制通道、PTC 最小环境、三并发与直接终止清理）以及此前隔离 DSH headless 端到端验证（离线 mock 模型）；超时/取消/Job 清理另有实验与手动记录。live `web` profile 已安装 0.1.2（由 `dist/local-dsh-sandbox-mxc-0.1.2.tgz` 快照安装），但 live PTC `code run` 端到端仍待复测。真实模型路径需要 `DEEPSEEK_API_KEY`，未实测；真实互联网、映射网络驱动器、可写根内部重解析点指向外部的逃逸、DSH Job 超时自动化仍存在验证缺口，详见本文“已知限制”与 [MXC 接入与实现记录](docs/MXC-INTEGRATION.md)。
+> **状态：已实现；仓库版本 0.1.2 包含 PTC `code run` 的两项修复：0.1.1 补齐 `LOCALAPPDATA`，0.1.2 桥接 DSH 子进程控制通道（fd 7）。** 当前工作树依赖 `@microsoft/mxc-sdk@1.3.0`；已在 MXC 沙箱外、独立 `DSH_HOME` 中通过完整 `npm test`（DSH `0.3.0-rc.5`，136 pass / 0 fail / 0 skip，约 55.9 秒）与覆盖率模式（136 pass / 0 fail / 0 skip，约 53.4 秒；全文件 98.96% 行 / 96.03% 分支 / 98.95% 函数，与 1.2.0 基线一致）。live `web` profile 已安装 0.1.2（由 `dist/local-dsh-sandbox-mxc-0.1.2.tgz` 快照安装），但 live PTC `code run` 端到端仍待复测。真实模型路径需要 `DEEPSEEK_API_KEY`，未实测；真实互联网、映射网络驱动器、可写根内部重解析点指向外部的逃逸、DSH Job 超时自动化仍存在验证缺口，详见本文“已知限制”与 [MXC 接入与实现记录](docs/MXC-INTEGRATION.md)。
 
 ## 功能范围
 
@@ -31,12 +31,12 @@
 
 | 项 | 要求 |
 | --- | --- |
-| DSH | `>=0.3.0-rc.1`（`engines.dsh`）；0.1.2 历史验证版本 `0.3.0-rc.3`；当前主机安装 `0.3.0-rc.5`（完整真机回归待补） |
+| DSH | `>=0.3.0-rc.1`（`engines.dsh`）；0.1.2 历史验证版本 `0.3.0-rc.3`；当前主机安装 `0.3.0-rc.5`（已在沙箱外独立 `DSH_HOME` 通过完整 136 项） |
 | Node.js | `^24.22.3 \|\| >=26.13.1`（`engines.node`）；本机验证 Node `v26.15.0` |
-| MXC | `@microsoft/mxc-sdk@1.2.0`（精确锁定）；仅 BaseContainer T1；可选 NVX runtime 不需要 |
+| MXC | `@microsoft/mxc-sdk@1.3.0`（精确锁定）；已在 MXC 沙箱外独立 `DSH_HOME` 中通过完整 136 项（`1.2.0` 基线同样通过）；仅 BaseContainer T1；可选 NVX runtime 不需要 |
 | Host | Windows（`win32`）；MXC ProcessContainer 要求受支持的 Windows 11 24H2+ build（26H2 ≥ `26300.9550`）；以运行时探测为准 |
 
-0.1.2 历史验证环境：Windows 11 26H2 build `26300.10248`、Node `v26.15.0`、npm `12.2.3`、DSH `0.3.0-rc.3`、MXC SDK `1.2.0`。当前主机安装 DSH `0.3.0-rc.5`；已核对其 `dsh-subprocess-local` 仍以 `'overlapped'` 创建 fd 7，但完整真实 MXC 回归尚待补充。`koffi`/`node-pty` 的安装脚本被 npm 12 阻止，但 ProcessContainer、继承 stdio 与真实 DSH 调用均正常；runner 不使用 PTY。
+0.1.2 历史验证环境（MXC SDK `1.2.0`）：Windows 11 26H2 build `26300.10248`、Node `v26.15.0`、npm `12.2.3`、DSH `0.3.0-rc.3`。当前工作树依赖 MXC SDK `1.3.0`，已核对 typed V1 接口、T1 探测字段与 ProcessContainer 文档（无破坏性变化）；当前主机安装 DSH `0.3.0-rc.5`，已核对其 `dsh-subprocess-local` 仍以 `'overlapped'` 创建 fd 7。2026-12-26 已在 MXC 沙箱外、独立 `DSH_HOME` 中通过完整 `npm test`（136 pass / 0 fail / 0 skip，约 55.9 秒）与覆盖率模式（136 pass / 0 fail / 0 skip，约 53.4 秒；98.96% 行 / 96.03% 分支 / 98.95% 函数，与 1.2.0 基线一致）。`koffi`/`node-pty` 的安装脚本被 npm 12 阻止，但 ProcessContainer、继承 stdio 与真实 DSH 调用均正常；runner 不使用 PTY。
 
 ## 工作方式
 
@@ -108,7 +108,7 @@ DSH PTC runtime 除标准三流外，还在 Windows 上通过额外继承的 **f
 - **真实模型与 live PTC 未验证**：DSH 端到端曾使用离线 mock Messages 服务；真实 `DEEPSEEK_API_KEY` 路径仍需用户自行验证。live `web` profile 已更新到 0.1.2（含控制通道桥接；0.1.0 时期已手动验证基本 MXC 读写），但 live `code run` 尚未在该 profile 上复测，不能据此断言已修复。
 - **控制通道的实现约束**：依赖 DSH 以 overlapped 模式创建/继承 fd 7（验证时 DSH `0.3.0-rc.3` 的 `dsh-subprocess-local` 即如此；当前 `0.3.0-rc.5` 源码核对仍使用 `'overlapped'`）；非 overlapped 的第三方调用方可能出现控制写入延迟或 `end()` 阻塞。插件安装目录必须位于 MXC 只读根下且容器内可读（ambient 本地盘符根默认满足）。控制模式不支持 target stdin；PTC runtime 本身忽略 stdin。桥接额外经过一层 Node 进程与 MXC `'pipes'`，工作负载启动比 `inherit` 多一次进程/管道开销。控制通道只在 Node `v26.15.0`、DSH `0.3.0-rc.3` 上实测；`stdin` 非忽略的其他潜在控制通道调用方未验证。
 - **live PTC `code run` 尚未在 0.1.2 上复测**：live `web` profile 已从 0.1.1 更新到 0.1.2（控制通道桥接已随包安装，安装时未做 live `code run` 验收）；真实 live `code run` 端到端仍待复测。自动化已用真实 MXC 工作负载与 DSH 形状的 fd 7 控制管道验证双向控制、PTC 最小环境、大消息/大输出、失败分类与直接终止清理，但尚未在 live profile 上运行真实 `code run`。
-- **DSH 最低版本声明未全量实测**：`engines.dsh`/peer 声明 `>=0.3.0-rc.1`；完整 136 项在 DSH `0.3.0-rc.3` 真机环境通过，`provider/policy/provider-failure` 在 `0.3.0-rc.3`（CLI 安装）与 `0.3.0-rc.4`（仓库 devDependency / 无 `DSH_INSTALL_DIR` 时的回退 peer）下均通过；`rc.1`/`rc.2` 未运行。当前 `rc.5` 上的完整真实 MXC 回归待在 MXC 沙箱外补测（本会话的 MXC 集成用例因嵌套 MXC 失败）。
+- **DSH 最低版本声明未全量实测**：`engines.dsh`/peer 声明 `>=0.3.0-rc.1`；完整 136 项在 DSH `0.3.0-rc.3` 真机环境与当前 `0.3.0-rc.5`（MXC 沙箱外、独立 `DSH_HOME`）通过，`provider/policy/provider-failure` 在 `0.3.0-rc.3`（CLI 安装）与 `0.3.0-rc.4`（仓库 devDependency / 无 `DSH_INSTALL_DIR` 时的回退 peer）下均通过；`rc.1`/`rc.2` 未运行。
 
 ## 安装与卸载
 
@@ -163,8 +163,10 @@ npm test
 
 - 测试使用 Node 内置模块与 DSH peer：优先从 `DSH_INSTALL_DIR` 指向的已安装 DSH 解析；未设置或无法解析时回退到仓库 devDependencies（当前为 `dsh-sandbox@0.3.0-rc.4`），避免 provider/policy 测试静默跳过。MXC 集成测试在本机 BaseContainer 不可用时跳过（`test/support/mxc-host.mjs` 独立于被测代码，并要求所有 `processcontainer` 条目为 BaseContainer、具备 loopback 与全部 UI 限制能力）。`npm test` 以 `--test-concurrency=1` 运行，避免并发 MXC 容器互相干扰。
 - 注意：在 MXC 沙箱会话内（例如启用本插件的 live `web` profile）运行 `npm test` 时，真实 MXC 集成用例会尝试嵌套启动 MXC 并以 `CreateProcessSecurityEnvironment failed (HRESULT = 0x800706D9)` 失败；完整 136 项需在 MXC 沙箱外的宿主终端运行。
-- 在验证机上 136 项测试全部通过，正常约 65–75 秒；覆盖：清单/行尾/语法；Windows 命令行序列化；路径/卷根/设备命名空间/扩展 UNC/覆盖；T1 校验（含 UI 能力与警告语义）；payload/CLI；请求构建；Host `LOCALAPPDATA` 读取与用户目录兜底（明确忽略 TEMP/TMP）；provider 映射、拒绝、并发冷启动合并（single-flight）与 abort；provider→runner roundtrip；真实 MXC 读写/退出码（含负值和大 32 位值）/特殊 cwd/env/argv fuzz/loopback/cmd/PowerShell/PTC 最小环境；三并发 profile 隔离；直接终止 runner 后的工作负载与 profile 清理；启动失败、生命周期错误与工作负载失败区分；DSH 控制通道帧编解码、proxy 背压/错误分支、真实 MXC 中 DSH 形状 fd 7 的双向控制与大消息/大输出、控制模式 PTC 最小环境、目标启动失败分类、缺少 fd 7 的 fail-closed 与控制模式直接终止清理。
-- 覆盖率（`node --test --experimental-test-coverage --test-concurrency=1 "test/*.test.mjs"`）：全文件行覆盖 98.96%、分支 96.03%、函数 98.95%。未覆盖行包括 `paths.js` 的 realpath 后 stat 竞争、`runner-policy.js` 的不可达 Buffer 解码 catch、`local-app-data.js` 的 `os.homedir()` 抛错分支、`runner.js` 控制通道启动失败时的 finally 清理分支，以及 `control-proxy.js` 的少量防御性 catch/超时分支；分支缺口主要在 `runner.js`（76.92%）、`control-proxy.js`（86.25%）、`errors.js`（94.12%）、`local-app-data.js`（93.94%）与 `control-frames.js`（96.97%）。`--experimental-test-coverage` 会给 Node 子进程注入 `NODE_V8_COVERAGE`，测试仅在覆盖率模式下忽略由此产生的“无法写宿主 coverage 目录”stderr 噪声，其余 stderr 仍逐字断言。
+- 当前工作树（MXC SDK `1.3.0` + DSH `0.3.0-rc.5`）在 MXC 沙箱外、独立 `DSH_HOME` 中运行 `npm test`：136 pass / 0 fail / 0 skip，约 55.9 秒；覆盖率模式同样 136 pass / 0 fail / 0 skip，约 53.4 秒，全文件 98.96% 行 / 96.03% 分支 / 98.95% 函数，与 1.2.0 基线一致。
+- 同一工作树（MXC SDK `1.3.0`）在本次 MXC 沙箱会话内运行 `npm test`：110 pass / 20 fail / 6 skip；20 项失败与升级前一致，均为嵌套 MXC 启动失败（`CreateProcessSecurityEnvironment failed (HRESULT = 0x800706D9)`），非 MXC 用例（含 manifest/T1/假 SDK/失败分类）通过。
+- 在 MXC SDK `1.2.0` 验证机上 136 项测试全部通过，正常约 65–75 秒；覆盖：清单/行尾/语法；Windows 命令行序列化；路径/卷根/设备命名空间/扩展 UNC/覆盖；T1 校验（含 UI 能力与警告语义）；payload/CLI；请求构建；Host `LOCALAPPDATA` 读取与用户目录兜底（明确忽略 TEMP/TMP）；provider 映射、拒绝、并发冷启动合并（single-flight）与 abort；provider→runner roundtrip；真实 MXC 读写/退出码（含负值和大 32 位值）/特殊 cwd/env/argv fuzz/loopback/cmd/PowerShell/PTC 最小环境；三并发 profile 隔离；直接终止 runner 后的工作负载与 profile 清理；启动失败、生命周期错误与工作负载失败区分；DSH 控制通道帧编解码、proxy 背压/错误分支、真实 MXC 中 DSH 形状 fd 7 的双向控制与大消息/大输出、控制模式 PTC 最小环境、目标启动失败分类、缺少 fd 7 的 fail-closed 与控制模式直接终止清理。
+- 覆盖率（MXC SDK `1.3.0` 升级后重跑，与 `1.2.0` 基线一致；`node --test --experimental-test-coverage --test-concurrency=1 "test/*.test.mjs"`）：全文件行覆盖 98.96%、分支 96.03%、函数 98.95%。未覆盖行包括 `paths.js` 的 realpath 后 stat 竞争、`runner-policy.js` 的不可达 Buffer 解码 catch、`local-app-data.js` 的 `os.homedir()` 抛错分支、`runner.js` 控制通道启动失败时的 finally 清理分支，以及 `control-proxy.js` 的少量防御性 catch/超时分支；分支缺口主要在 `runner.js`（76.92%）、`control-proxy.js`（86.25%）、`errors.js`（94.12%）、`local-app-data.js`（93.94%）与 `control-frames.js`（96.97%）。`--experimental-test-coverage` 会给 Node 子进程注入 `NODE_V8_COVERAGE`，测试仅在覆盖率模式下忽略由此产生的“无法写宿主 coverage 目录”stderr 噪声，其余 stderr 仍逐字断言。
 - runner 手动接口（`src/runner-cli.js`）为 `node runner.js --policy <base64url-json> -- <argv...>`；无效输入会以 `mxc-runner: ...` + 127 拒绝且不启动工作负载。
 - 文档与行尾由 `test/manifest.test.mjs` 检查；`.gitattributes` 强制 LF。修改后可用 `git add --renormalize .` 与 `git ls-files --eol` 核对。
 
@@ -172,7 +174,7 @@ npm test
 
 本机已验证：
 
-- `npm test`：136 项测试全部通过（136 pass / 0 fail / 0 skip，约 65–75 秒；含真实 MXC 集成测试、PTC 最小环境启动测试与 DSH 形状 fd 7 控制通道端到端测试）。
+- `npm test`（MXC SDK `1.3.0` + DSH `0.3.0-rc.5`，MXC 沙箱外独立 `DSH_HOME`；`1.2.0` 基线同样通过）：136 项测试全部通过（136 pass / 0 fail / 0 skip，升级后约 55.9 秒；含真实 MXC 集成测试、PTC 最小环境启动测试与 DSH 形状 fd 7 控制通道端到端测试）。覆盖率模式重跑同样 136 pass / 0 fail / 0 skip（约 53.4 秒），全文件 98.96% 行 / 96.03% 分支 / 98.95% 函数，与 1.2.0 基线一致。
 - 控制通道（0.1.2）：真实 MXC 中通过 overlapped fd 7 模拟 DSH 启动 runner；验证 target 先发控制帧、双向 ping/pong、96 KiB 双向大控制消息（sha256 精确校验）、128 KiB stdout 与 96 KiB stderr 原样转发、PTC 最小环境 + Host `LOCALAPPDATA` hint、退出码 7/0 透传、target 启动失败分类、缺少 fd 7 时启动前 fail-closed，以及直接 kill runner 后 target 心跳停止与容器 temp/profile 清理。帧编解码与 proxy 背压/错误分支另有单元测试；目标进程的 stdin 在控制模式下不支持（PTC 使用 `stdin: 'ignore'`）。
 - 隔离 headless profile + 离线 mock Messages 服务（未使用真实 key）：`workspace-write` 基线、`read-only` 写拒绝与读允许、`workspace-write` 工作区/额外根可写与外部拒绝、`read-only` 忽略额外根、`--add-dir`、（修复前基线）缺失 `LOCALAPPDATA` 的 runner failure 分类、硬超时杀进程树且无残留。该 mock 验证工具为一次性本地脚本，未纳入仓库；修复后的 PTC `LOCALAPPDATA` 路径由 `npm test` 与真实 MXC PTC 最小环境测试覆盖，隔离 headless 未重跑；自动化验证以 `npm test` 与上述 runner 集成测试为准。
 - DSH Job / MXC Job 生命周期实验：超时/取消终止 runner 与工作负载；直接杀 MXC runner 时 MXC Job 清理工作负载（其中直接终止清理已自动化）；强杀 DSH Job owner；breakaway 逃逸被拒；MXC 内部 timeout；未发现 `wxc-*`/`mxc-*` 持久守护进程或残留工作负载。
@@ -215,6 +217,7 @@ npm test
 
 - [x] 安装并精确锁定 `@microsoft/mxc-sdk@1.2.0`；核对 Node/OS 要求与可选 NVX runtime。
 - [x] 调研 MXC 1.2.0 的 BaseContainer T1 边界、DSH 模式映射与实测行为（UI、文件系统、ACL、temp、网络、拒绝分类）。
+- [x] 将依赖升级并精确锁定 `@microsoft/mxc-sdk@1.3.0`，同步 lockfile 与 manifest 断言；核对 typed V1 API、T1 探测字段、环境变量覆盖限制、PTY 传输变化与新增 dev-only services 策略（无破坏性变化；见 MXC 记录 8.4）。
 - [x] 实现 provider/runner 共享的 T1-only 校验；不可用时 fail closed，不降级；host 校验缓存成功结果并合并并发冷启动，runner 每次做请求级 probe。
 - [x] 处理 PTC `code run` 最小环境：provider 每次 `confine()` 读取 Host `LOCALAPPDATA` 并随 payload 传递；runner 缺省时按 Host hint → 用户 `AppData\Local` 兜底（不使用可能指向任意位置的 `TEMP`/`TMP`）；新增 PTC 最小环境真实 MXC、假 SDK、provider per-confine 与路径辅助测试。
 - [x] 把 DSH `SandboxPolicy` 映射为 runner 策略与 MXC `ContainerRequest`（ambient 读、workspace/额外可写根、UI、固定 allow-all 网络、路径校验、卷根拒绝）。
@@ -228,7 +231,7 @@ npm test
 - [ ] 真实模型 key、真实互联网、映射网络驱动器/`\\?\Volume{GUID}`/长路径、崩溃/启动窗口、可写根内重解析点逃逸与 DSH Job 超时自动化的完整矩阵。
 - [ ] DSH 上游提供 MXC runner 身份后再决定 `describe()` 返回值。
 - [ ] 复测 live `web` profile（已安装 0.1.2）上的真实 PTC `code run` 端到端。
-- [ ] 在 DSH `0.3.0-rc.5` 上于 MXC 沙箱外完成完整 `npm test` 真机回归并更新验证记录。
+- [x] 在 MXC 沙箱外、独立 `DSH_HOME` 中完成 DSH `0.3.0-rc.5` + MXC SDK `1.3.0` 的完整 136 项 `npm test` 与覆盖率模式（两者均 136 pass / 0 fail / 0 skip；覆盖率 98.96% 行 / 96.03% 分支 / 98.95% 函数）。
 
 ## 参考
 

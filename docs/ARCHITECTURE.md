@@ -1,6 +1,6 @@
 # 架构与实现
 
-> **状态：** provider/runner 已实现；仓库版本 0.1.2 已通过 136 项自动化测试（单元、假 SDK 失败分类、真实 MXC 集成、DSH 形状控制通道、PTC 最小环境、三并发与直接终止清理）、此前隔离 DSH headless profile 端到端验证（离线 mock 模型）以及超时/取消/清理实验。0.1.2 在 0.1.1 的 PTC `LOCALAPPDATA` 修复之上，桥接 DSH 子进程控制通道（fd 7）；live `web` profile 已安装 0.1.2（由仓库 `dist/local-dsh-sandbox-mxc-0.1.2.tgz` 快照安装），但 live `code run` 端到端尚未在该 profile 上复测。决策记录、MXC 实测与未覆盖项见 [MXC 接入与实现记录](MXC-INTEGRATION.md)。
+> **状态：** provider/runner 已实现；仓库版本 0.1.2 在 MXC SDK 1.2.0 下通过 136 项自动化测试（单元、假 SDK 失败分类、真实 MXC 集成、DSH 形状控制通道、PTC 最小环境、三并发与直接终止清理）、此前隔离 DSH headless profile 端到端验证（离线 mock 模型）以及超时/取消/清理实验。当前工作树依赖已升级到 `@microsoft/mxc-sdk@1.3.0`，并在 MXC 沙箱外、独立 `DSH_HOME` 中通过同一完整 136 项（DSH `0.3.0-rc.5`，136 pass / 0 fail / 0 skip，约 55.9 秒）与覆盖率模式（136 pass / 0 fail / 0 skip，约 53.4 秒；98.96% 行 / 96.03% 分支 / 98.95% 函数，与 1.2.0 基线一致）；typed V1 接口与 T1 探测字段核对无破坏性变化。0.1.2 在 0.1.1 的 PTC `LOCALAPPDATA` 修复之上，桥接 DSH 子进程控制通道（fd 7）；live `web` profile 已安装 0.1.2（由仓库 `dist/local-dsh-sandbox-mxc-0.1.2.tgz` 快照安装），但 live `code run` 端到端尚未在该 profile 上复测。决策记录、MXC 实测与未覆盖项见 [MXC 接入与实现记录](MXC-INTEGRATION.md)。
 
 ## 1. 目标与边界
 
@@ -9,7 +9,7 @@
 - 包：`@local/dsh-sandbox-mxc`
 - bundle：`cordis.patch.yml`，仅 `win32`
 - 运行时：DSH `>=0.3.0-rc.1`，Node `^24.22.3 || >=26.13.1`
-- 后端：Microsoft Execution Containers（MXC），`@microsoft/mxc-sdk@1.2.0`（精确锁定）
+- 后端：Microsoft Execution Containers（MXC），`@microsoft/mxc-sdk@1.3.0`（精确锁定；已在 MXC 沙箱外独立 `DSH_HOME` 中通过完整 136 项，1.2.0 基线同样通过）
 - 硬性范围：仅 ProcessContainer + BaseContainer（T1）；不支持 T2/T3（AppContainer BFS / DACL）或 ProcessContainer 之外的 backend；不降级、不回退、不执行原始 argv
 
 ## 2. 组合与替换
@@ -99,7 +99,7 @@ DSH 消费者先按退出码门检查 runner failure，再对 stderr 各非 info
 | 环境 | 完整转发 runner 环境；`SystemRoot` 要求调用方提供且非空/非纯空白；`LOCALAPPDATA` 缺失时依次使用 provider 每次 `confine()` 读取的 Host 值（`hostLocalAppData`）、用户已知 `AppData\Local`；`TEMP`/`TMP` 可能指向任意位置，明确不参与推导；显式空/纯空白仍拒绝；`inheritDefaultEnvironment: false`。 |
 | `deniedPaths` | 省略（无插件配置，不生成 deny 列表）。 |
 
-卷根限制：MXC 1.2.0 中 `readwritePaths` 的卷根不级联授予写权限，无法表达“可写整个卷”。`workspace-write` 下 workspace 或额外根为卷根时 fail closed；`read-only` 的只读卷根是 ambient 读的实现方式。`readonlyPaths` 卷根级联读是 1.2.0 的实测行为，升级 SDK 时需重测。
+卷根限制：MXC 1.2.0 实测中 `readwritePaths` 的卷根不级联授予写权限，无法表达“可写整个卷”。`workspace-write` 下 workspace 或额外根为卷根时 fail closed；`read-only` 的只读卷根是 ambient 读的实现方式。`readonlyPaths` 卷根级联读是 1.2.0 的实测行为，1.3.0 升级后尚未单独复核该语义。
 
 ### 4.1 Runner payload
 
@@ -210,12 +210,12 @@ DSH ── fd 7 (overlapped) ── runner.js proxy ── MXC pipes ── cont
 - **UI 能力与告警**：host 必须报告全部 10 项 UI 能力为 true；probe/isolation/backend warnings 仅作可选能力诊断，不阻止启动。当前 MXC 的 warning 仅与 identity-less loopback proxy 查询失败有关；未来 SDK 若用 warnings 表达 tier 降级，需升级时重验。
 - **`describe()` 为 `undefined`**：headless JSON 不呈现 runner 身份或 `enforcement`；拒绝文本中的 `[sandbox: file access denied under <mode> mode]` 仍正常生成。
 - **控制通道依赖**：依赖 DSH 的 overlapped fd 7 与容器内可读的 bridge；非 overlapped 调用方可能出现写入延迟/`end()` 阻塞，不在支持范围。控制模式忽略 target stdin（PTC runtime 本身忽略 stdin），且额外经过 bridge 进程与 MXC pipes，存在少量启动/转发开销。真实 live PTC `code run` 在 0.1.2 上仍未复测（live profile 已安装 0.1.2，但该路径尚未验收）。
-- **DSH 版本范围**：声明 `>=0.3.0-rc.1`；完整 136 项在 rc.3 真机环境通过，`provider/policy/provider-failure` 在 rc.3 CLI peer 与 rc.4 仓库 devDependency peer 下均通过，当前 rc.5 已核对 fd 7 源码但完整真实 MXC 回归待补，rc.1/rc.2 未运行。真实 OS 控制台信号（Ctrl+C）未自动化，信号测试用 fake SDK 的 `process.emit` 模拟；DSH Job 超时/取消路径目前为手动/headless 实验，不由 `npm test` 自动化。
+- **DSH 版本范围**：声明 `>=0.3.0-rc.1`；完整 136 项在 rc.3 真机环境与当前 rc.5（MXC 沙箱外、独立 `DSH_HOME`）通过，`provider/policy/provider-failure` 在 rc.3 CLI peer 与 rc.4 仓库 devDependency peer 下均通过，rc.1/rc.2 未运行。真实 OS 控制台信号（Ctrl+C）未自动化，信号测试用 fake SDK 的 `process.emit` 模拟；DSH Job 超时/取消路径目前为手动/headless 实验，不由 `npm test` 自动化。
 - **单行错误细节限长 512 字符**：MXC 错误可能包含路径与原生诊断；保留 code/message，折叠空白并截断，不输出结构化 details。
 
 ## 9. 验证现状
 
-已覆盖（`npm test`：136 pass / 0 fail / 0 skip，约 65–75 秒；覆盖率 98.96% 行 / 96.03% 分支 / 98.95% 函数）：
+已覆盖（MXC SDK `1.2.0` 基线与 `1.3.0` 升级后 `npm test` 均 136 pass / 0 fail / 0 skip；1.3.0 在 MXC 沙箱外、独立 `DSH_HOME` 中 `npm test` 约 55.9 秒；覆盖率模式重跑同样 136 pass / 0 fail / 0 skip，约 53.4 秒，覆盖率 98.96% 行 / 96.03% 分支 / 98.95% 函数，与 1.2.0 基线一致）：
 
 - 单元测试：命令行序列化（含 fuzz 语料）、路径/卷根/设备命名空间/扩展 UNC/去重/覆盖/junction、`local-app-data`（Host `LOCALAPPDATA` 读取、用户目录兜底、忽略 TEMP/TMP 与无效值）、T1 host/backend/request 校验（含全部 UI 能力与警告语义）、payload/CLI（含可选 `hostLocalAppData`）、请求构建（cwd 补齐、环境非空与特殊字符、Host hint/已知目录兜底与调用方优先、UNC/设备路径、写路径物理校验）、错误详情。
 - 控制通道单元测试：`subprocess-control`（marker、bridge 路径、argv 包装、非法输入）、`control-frames`（魔数/类型/长度、拆分与合并帧、空 payload、截断/非法帧 raw fallback、上限）、`control-proxy`（双向转发、缺失 stdio、wait 失败、双向背压与 drain、退出时强制 resume、writer/control 错误分支）。
@@ -227,14 +227,14 @@ DSH ── fd 7 (overlapped) ── runner.js proxy ── MXC pipes ── cont
 - 生命周期实验：见第 6 节；DSH Job + MXC Job、取消/强杀/逃逸/timeout；直接终止 runner 的清理已自动化。
 - 手动核对：pwsh 7 / Windows PowerShell 5.1 的 `-Command` 与 `-EncodedCommand` 输出差异；MXC 只读下的 pwsh 语言模式、命名管道与管道 stdio。详见 MXC 文档 4.7。
 
-测试注意：在 MXC 沙箱会话内运行 `npm test` 时，真实 MXC 集成用例会因嵌套 MXC 启动失败（`CreateProcessSecurityEnvironment failed (HRESULT = 0x800706D9)`）；完整 136 项需在 MXC 沙箱外的宿主终端运行。
+测试注意：在 MXC 沙箱会话内运行 `npm test` 时，真实 MXC 集成用例会因嵌套 MXC 启动失败（`CreateProcessSecurityEnvironment failed (HRESULT = 0x800706D9)`）；完整 136 项需在 MXC 沙箱外的宿主终端运行。当前工作树依赖 MXC SDK 1.3.0，本次会话内结果为 110 pass / 20 fail / 6 skip，失败均为上述嵌套 MXC 启动失败；同一工作树在 MXC 沙箱外、独立 `DSH_HOME` 中已通过完整 136 项（DSH `0.3.0-rc.5`，约 55.9 秒）；覆盖率模式重跑同样 136 pass / 0 fail / 0 skip，约 53.4 秒，覆盖率与 1.2.0 基线一致。
 
 未覆盖/有限覆盖：
 
 - 真实模型 key 的 DSH 运行；修复后的 live `code run` 端到端（live profile 已安装 0.1.2，但该路径仍待复测；控制通道已由真实 MXC + 模拟 DSH fd 7 的自动化验证）；日常 Web/Desktop profile 启用与 UI 呈现；`describe()` 自定义身份。
 - 真实互联网访问（仅 loopback）；超过 3 个并发或高负载压力；崩溃/启动窗口强杀；映射网络驱动器、`\\?\Volume{GUID}`、长路径、`\\?\` 扩展路径与 8.3 路径的完整矩阵（UNC 与解析到 UNC 的 symlink 已覆盖）。
 - 可写根内部创建指向外部的符号链接/junction 后的写入行为（重解析点逃逸）；已覆盖额外根自身为 junction 时 DSH 的拒绝。
-- MXC SDK / DSH 升级后的行为回归（升级时需重跑主机探测、T1/UI 能力校验、卷根级联读、容器 temp、Job 清理与全部测试）；当前 rc.5 待补完整真机回归，`rc.1`/`rc.2` 未运行。
+- MXC SDK / DSH 升级后的行为回归（升级时需重跑主机探测、T1/UI 能力校验、卷根级联读、容器 temp、Job 清理与全部测试）；当前 MXC 1.3.0 + DSH rc.5 已在 MXC 沙箱外、独立 `DSH_HOME` 中通过完整 136 项，`rc.1`/`rc.2` 未运行。
 - 真实 OS 控制台信号、DSH Job 超时/取消的自动化端到端；SDK 在原生进程创建后抛错的启动边界（仅记录假设）。
 - 覆盖率剩余：未覆盖行包括 `paths.js` realpath 后 stat 竞争、`runner-policy.js` 不可达 Buffer 解码 catch、`local-app-data.js` 的 `os.homedir()` 抛错分支、`runner.js` 控制通道启动失败时的 finally 清理分支，以及 `control-proxy.js` 的少量防御性 catch/超时分支；分支缺口主要在 `runner.js`（76.92%）、`control-proxy.js`（86.25%）、`errors.js`（94.12%）、`local-app-data.js`（93.94%）与 `control-frames.js`（96.97%）。
 - pwsh 语言模式、命名管道/管道 stdio 与 `-EncodedCommand` 相关行为目前是手动核对，尚未加入自动化测试。

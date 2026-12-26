@@ -49,11 +49,11 @@ test('manifest declares the expected DSH bundle, platform, and engine requiremen
 })
 
 test('manifest pins the researched MXC SDK version and lockfile agrees', () => {
-  assert.equal(pkg.dependencies?.['@microsoft/mxc-sdk'], '1.2.0')
+  assert.equal(pkg.dependencies?.['@microsoft/mxc-sdk'], '1.3.0')
   const lock = readJson('package-lock.json')
   assert.equal(lock.lockfileVersion, 3)
-  assert.equal(lock.packages[''].dependencies?.['@microsoft/mxc-sdk'], '1.2.0')
-  assert.equal(lock.packages['node_modules/@microsoft/mxc-sdk']?.version, '1.2.0')
+  assert.equal(lock.packages[''].dependencies?.['@microsoft/mxc-sdk'], '1.3.0')
+  assert.equal(lock.packages['node_modules/@microsoft/mxc-sdk']?.version, '1.3.0')
 })
 
 test('the bundle patch disables the stock sandbox row and inserts the MXC provider', () => {
