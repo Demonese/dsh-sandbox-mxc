@@ -14,7 +14,7 @@
 | D4 | 在进程层遵守 `additionalWritableRoots`：`workspace-write` 下与 workspace 一起进入可写范围，`read-only` 下按 DSH 语义忽略；只接受物理目录路径，卷根、缺失、非目录或符号链接由 DSH/本插件拒绝。 | `workspace-write` 的 `readwritePaths` 包含 canonical workspace 与额外可写根；`read-only` 的 `readwritePaths` 为空。workspace 或额外根为卷根时，`workspace-write` 下 fail closed（`SandboxInvalidRootError`），不静默放行或截断。 |
 | D5 | 接受 PSEC 每轮容器 temp/profile 替代 DSH per-session 私有 temp：`TEMP`/`TMP`/`LOCALAPPDATA` 重定向到容器 profile，不尝试复刻内置 backend 语义。 | 不设宿主 temp 写授权，不设置 `timeoutMs`；完整转发环境变量，`SystemRoot`/`LOCALAPPDATA` 的必填与兜底规则见 [架构与运行流程](ARCHITECTURE.md) 4.1“环境”。每轮 profile 不跨调用保留。 |
 | D6 | 首版不提供插件 Config Schema；读取范围、额外只读根、网络、deny 列表、内部 timeout 均不可配置，固定为 D1–D5。 | 无配置 schema；`additionalWritableRoots` 的进程层支持固定开启。后续若需要最小权限、网络拒绝或 deny 列表，需要重新设计配置与测试（见 [已知限制](LIMITATIONS.md)）。 |
-| D7 | `describe()` 不虚构内置 runner 身份，保持默认实现并返回 `undefined`。 | DSH 的 `SandboxRunner` 目前是封闭联合类型，没有 MXC 身份；待 DSH 上游提供 MXC runner 身份后再评估。 |
+| D7 | `describe()` 不虚构内置 runner 身份，保持默认实现，返回解析为 `undefined` 的 Promise。 | DSH 的 `SandboxRunner` 目前是封闭联合类型，没有 MXC 身份；待 DSH 上游提供 MXC runner 身份后再评估。 |
 | D8 | 不满足 BaseContainer（T1）条件一律 fail closed，不降级、不回退到未受限执行或其他 backend。 | provider 校验平台、全部 `processcontainer` 条目与 host 的 10 项 UI 能力，runner 每次对实际请求做 T1/UI `probe()`（完整规则见 [MXC 接入与实测记录](MXC-INTEGRATION.md) §2），成功结果缓存于 provider；UI 固定 `ui: { disable: false }`（否则 `node.exe`/`pwsh.exe` 无法启动），其余 UI 字段保持默认拒绝；启动前失败为 `mxc-runner:` + 退出码 127。probe 告警仅作可选能力诊断，升级 SDK 时需复核其语义。`danger-full-access` 不经过 provider，误传同样 fail closed。 |
 
 ## 与 DSH / 内置 Windows backend 的已知差异

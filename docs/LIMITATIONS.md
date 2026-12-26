@@ -12,7 +12,7 @@
 - **未采用 `pwsh -EncodedCommand` 专用路径**：该方案需要额外 `-OutputFormat Text` 才能避免 stderr CLIXML，Windows PowerShell 5.1 上仍会输出 CLIXML；UTF-16LE base64 约 2.67 倍膨胀会显著压低脚本长度上限，而且只覆盖 pwsh 7；其他 argv 仍需要通用序列化器。评估见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) 的 PowerShell 小节。
 - **每轮容器 temp 不跨调用保留**：依赖固定 `%LOCALAPPDATA%` 或跨命令共享 temp 的工具需要单独验证（重定向语义见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) §3.3，差异对比见第 2 节）。
 - **网络固定 allow-all**：`egress.default: allow`、`ingress.default: allow`、`hostLoopback: allow`，没有 egress 过滤能力；容器内访问宿主 loopback 已验证，真实互联网访问未验证（见第 3 节）。
-- **`describe()` 返回 `undefined`**：DSH 的 `SandboxRunner` 联合类型没有 MXC 身份；headless JSON 不呈现 `describe()`/`enforcement`；拒绝结果中的 `[sandbox: file access denied under <mode> mode]` 仍能正确生成。
+- **`describe()` 解析为 `undefined`**：DSH 的 `SandboxRunner` 联合类型没有 MXC 身份；headless JSON 不呈现 `describe()`/`enforcement`；拒绝结果中的 `[sandbox: file access denied under <mode> mode]` 仍能正确生成。
 - **错误文本**：单行、上限 512 字符（保留 code/message、折叠空白并截断），不输出结构化 details；MXC 启动错误可能包含路径与原生诊断。`cmd.exe` 在中文系统上的本地化/编码拒绝文本可能无法匹配英文 denial 签名（与内置 Windows backend 的方言限制类似）。
 - **warnings 不参与 T1 判定**：`PlatformSupport.isolationWarnings`、`ProbeOutput.warnings` 与 `AvailableBackend.warnings` 仅作可选能力诊断，不作为 T1 事实、不阻断启动；未来 SDK 若用 warnings 表达 tier 降级，升级时需重新评估（当前 warning 来源见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) §2.2）。
 - **DSH 版本声明与验证范围**：`engines.dsh`/peer 声明 `>=0.3.0-rc.1`，但 `0.3.0-rc.1`/`0.3.0-rc.2` 未运行；完整测试在 `0.3.0-rc.3` 与 `0.3.0-rc.5` 上通过（截至 2026-12-26），`0.3.0-rc.4` 覆盖 `provider`/`policy`/`provider-failure` 的 peer 回退路径。版本矩阵与命令见 [TESTING.md](TESTING.md)，升级后重验清单见 [DEVELOPMENT.md](DEVELOPMENT.md)。

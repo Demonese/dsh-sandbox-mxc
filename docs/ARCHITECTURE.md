@@ -66,7 +66,7 @@ DSH base 中与 sandbox seam 相关的行为：`sandbox`（`@deepseek-ai/dsh-san
 
 ### 3.2 describe()
 
-`describe()` 未覆写，继承 `SandboxProvider` 的默认实现并返回 `undefined`。DSH 的 `SandboxBackendDescription.runner` 类型是封闭联合 `bwrap | landlock | seatbelt | windows-acl`，没有 MXC 身份；本插件不能把自身虚构为 `windows-acl` 或其他内置 runner。因此 headless JSON 也不呈现 `describe()` 或 `enforcement`；拒绝结果仍会得到 `[sandbox: file access denied under <mode> mode]` 标注。
+`describe()` 未覆写，继承 `SandboxProvider` 的默认实现，返回解析为 `undefined` 的 Promise。DSH 的 `SandboxBackendDescription.runner` 类型是封闭联合 `bwrap | landlock | seatbelt | windows-acl`，没有 MXC 身份；本插件不能把自身虚构为 `windows-acl` 或其他内置 runner。因此 headless JSON 也不呈现 `describe()` 或 `enforcement`；拒绝结果仍会得到 `[sandbox: file access denied under <mode> mode]` 标注。
 
 ### 3.3 Host 校验缓存、并发与 abort
 
@@ -141,7 +141,7 @@ provider 将映射结果编码为**单个 argv 参数**的 base64url（无填充
 
 ## 5. Runner 执行流程
 
-`runner.js` 是 DSH spawn 的直接子进程；它只依赖 Node 内置模块与仓库本地模块，不解析 DSH peer，MXC SDK 在需要时动态加载。
+`runner.js` 是 DSH 子进程启动的目标进程（Windows 上通常由 DSH 的私有 Job runner 创建，并继承 fd 7）；它只依赖 Node 内置模块与仓库本地模块，不解析 DSH peer，MXC SDK 在需要时动态加载。
 
 ### 5.1 流水线
 

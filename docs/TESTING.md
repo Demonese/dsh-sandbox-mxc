@@ -72,7 +72,7 @@ host 检测位于 `test/support/mxc-host.mjs`。它不导入被测的 `src/t1.js
 ### provider 与 policy 映射
 
 - `policy`：拒绝 `read-only` / `workspace-write` 之外的模式；`read-only` 的 ambient 只读根、忽略额外可写根、接受缺失或卷根 workspace 但不授予写；拒绝非绝对、UNC、解析到 UNC 的 workspace；`workspace-write` 映射 canonical workspace 与额外根；缺失/文件/相对/卷根/符号链接/junction 额外根由 DSH 校验拒绝。
-- `provider`：注册为 `ctx.sandbox` 且 `describe() === undefined`；映射为 runner argv 与执行事实（`enforcement: partial`、denial 签名、runner failure 规则），并用 DSH 的 `classifyRunnerFailure` / `matchesSignature` 校验 127 与非零分类；每次 `confine()` 读取宿主 `LOCALAPPDATA`（环境变化与缺失值场景）；启动前拒绝不可强制执行策略、卷根写授权、缺失/相对/符号链接额外根、无效 argv 与已 abort 的调用；额外根在 `workspace-write` 授予、`read-only` 忽略；写入拒绝测试断言实际观察到 `EPERM`/`EACCES`；provider 包装的 argv 经 runner 真实执行，验证 `workspace-write` 写入成功与 `read-only` 写入被拒。
+- `provider`：注册为 `ctx.sandbox` 且 `await ctx.sandbox.describe() === undefined`；映射为 runner argv 与执行事实（`enforcement: partial`、denial 签名、runner failure 规则），并用 DSH 的 `classifyRunnerFailure` / `matchesSignature` 校验 127 与非零分类；每次 `confine()` 读取宿主 `LOCALAPPDATA`（环境变化与缺失值场景）；启动前拒绝不可强制执行策略、卷根写授权、缺失/相对/符号链接额外根、无效 argv 与已 abort 的调用；额外根在 `workspace-write` 授予、`read-only` 忽略；写入拒绝测试断言实际观察到 `EPERM`/`EACCES`；provider 包装的 argv 经 runner 真实执行，验证 `workspace-write` 写入成功与 `read-only` 写入被拒。
 
 ### 假 SDK 失败分类
 

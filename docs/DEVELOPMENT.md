@@ -94,7 +94,7 @@ npm run pack:dist
 - [x] 0.1.0–0.1.3 各版本里程碑见上方“版本历史”；实现细节见 [架构与运行流程](ARCHITECTURE.md)。
 - [x] MXC 1.2.0 调研与 1.3.0 升级核对（T1 边界、UI/文件系统/ACL/temp/网络、Node/OS 要求与可选 NVX runtime、typed V1、环境变量覆盖限制与 dev-only services；无破坏性变化，见 [MXC 接入与实测记录](MXC-INTEGRATION.md)）。
 - [x] 校准 `denialSignatures`、`runnerFailureRules` 与 `enforcement: partial`，区分启动前失败与工作负载退出/拒绝。
-- [x] `describe()` 保持 `undefined`（见 [设计决策](DECISIONS.md) D7）。
+- [x] `describe()` 保持解析为 `undefined`（见 [设计决策](DECISIONS.md) D7）。
 - [x] 评估 `pwsh -EncodedCommand` 后未采用，保留通用 Windows 命令行序列化（见 [MXC 接入与实测记录](MXC-INTEGRATION.md) §3.7）。
 - [x] 全部验证范围与证据（单元、假 SDK、真实 MXC 集成、隔离 headless 离线 mock、完整测试与覆盖率）见 [测试与验证](TESTING.md)。
 
