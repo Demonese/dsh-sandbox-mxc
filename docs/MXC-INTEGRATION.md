@@ -53,7 +53,7 @@ MXC 的 `getPlatformSupport()`/`getAvailableBackends()` 在本机每次约 2–4
 
 ### 2.5 启动失败分类摘要
 
-- **启动前**：CLI/payload 非法、策略/路径/环境校验失败、请求 `probe()` 不满足 T1、SDK 加载失败、MXC `spawnWithExtendedOptions` 拒绝（如 `CreateProcessW` 找不到可执行文件）→ 单行 `mxc-runner: <detail>`、退出码 `127`，工作负载不启动。provider 的完整 wrapper 命令行超限也在 host 校验与启动前拒绝（见 §4.2）。
+- **启动前**：CLI/payload 非法、策略/路径/环境校验失败、请求 `probe()` 不满足 T1、SDK 加载失败、MXC `spawnWithExtendedOptions` 拒绝（如 `CreateProcessW` 找不到可执行文件）→ 单行 `mxc-runner: <detail>`、退出码 `127`，工作负载不启动。本机实测缺失可执行文件时 stderr 形如 `mxc-runner: backend_error: CreateProcessW failed ...`，未观察到可运行的工作负载残留。provider 的完整 wrapper 命令行超限也在 host 校验与启动前拒绝（见 §4.2）。
 - **启动后**：`wait()` 抛错、返回非法退出码，或控制模式 bridge proxy 在已启动后抛错 → 中性 `mxc: workload lifecycle error: ...`、退出码 `1`，不带启动失败前缀；`finally` 中的 `dispose()` 异常会被吞掉并保留已有退出码。工作负载自身退出码（包括 127、负值、`0xC0000142` 等）原样转发；DSH 仅在非零退出且 stderr 含前缀时认定为 runner failure，因此不会把工作负载的 127 误判为启动失败。
 - **控制通道边界**：marker 存在但继承的 fd 7 缺失/无效时，runner 在 MXC 启动前失败；bridge 已启动后 target 启动失败属于工作负载退出码 `1`，不带 `mxc-runner:` 前缀。完整分类见 [ARCHITECTURE.md](ARCHITECTURE.md) 的“返回的执行事实与失败契约”和“启动前失败与已启动后错误”。
 
@@ -86,7 +86,7 @@ MXC 的 `getPlatformSupport()`/`getAvailableBackends()` 在本机每次约 2–4
 - 正常退出后该 profile 目录被清理；直接终止 runner 后也断言工作负载心跳停止且 profile/temp 被清理；三并发工作负载获得 3 个不同 profile。每轮 profile 不跨调用保留。
 - 环境需包含 `SYSTEMROOT`；`LOCALAPPDATA` 由本插件在调用方缺失时补齐：provider 在**每次 `confine()`** 读取 DSH Host 的 `process.env.LOCALAPPDATA`（仅当为存在的绝对本地非卷根目录），编码为 runner payload 的可选 `hostLocalAppData` 字段；runner 若发现调用方环境没有 `LOCALAPPDATA`，依次使用该 Host 值与 `os.homedir()\AppData\Local`。两者都不可用时按缺失拒绝；显式空/纯空白值仍拒绝。调用方已提供 `LOCALAPPDATA` 时以调用方为准。`TEMP`/`TMP` 可能指向任意位置，明确不作为 `LOCALAPPDATA` 来源。PSEC 仍会覆盖 `TEMP`/`TMP`/`LOCALAPPDATA` 为每轮容器 profile。
 - 本机 `process.env` 键名为 `SystemRoot`、`LOCALAPPDATA`；MXC 大小写不敏感接受；runner 大小写不敏感校验必需变量并原样转发键名。`LOCALAPPDATA` 缺失且 Host hint 与已知目录兜底都不可用时，错误文案为 `environment is missing required MXC variable LOCALAPPDATA`；存在但为空/纯空白时为 `environment variable <NAME> must not be empty`（均以 `mxc-runner:` + 127 启动前拒绝）。
-- PTC `code run` 背景：DSH PTC 的 worker 只保留 `PATH`/`PATHEXT`/`SYSTEMROOT`/`WINDIR`/`TEMP`/`TMP`，其余环境变量被清空（`dsh-ptc-runtime-node` 的 `STARTUP_ENVIRONMENT_NAMES`）。此前本插件要求 `LOCALAPPDATA` 必须由调用方提供，导致 `code run` 在 PTC worker 启动前失败；该文案来自本插件 runner，并非 MXC 原生错误。MXC 的 `environment` 字段支持追加/覆盖，但追加发生在 runner 构建请求阶段，无法恢复已被 DSH 上游裁掉的值；因此需要 provider 侧读取 Host 真值并跨进程传递。`inheritDefaultEnvironment` 仍保持 `false`。
+- PTC `code run` 背景：DSH PTC 的 worker 只保留 `PATH`/`PATHEXT`/`SYSTEMROOT`/`WINDIR`/`TEMP`/`TMP`，其余环境变量被清空（`dsh-ptc-runtime-node` 的 `STARTUP_ENVIRONMENT_NAMES`）。此前本插件要求 `LOCALAPPDATA` 必须由调用方提供，导致 `code run` 在 PTC worker 启动前即以 `Node process exited (127, signal null): mxc-runner: environment is missing required MXC variable LOCALAPPDATA` 失败；该文案来自本插件 runner，并非 MXC 原生错误。MXC 的 `environment` 字段支持追加/覆盖，但追加发生在 runner 构建请求阶段，无法恢复已被 DSH 上游裁掉的值；因此需要 provider 侧读取 Host 真值并跨进程传递。`inheritDefaultEnvironment` 仍保持 `false`。
 - `SystemRoot` 缺失/为空分支只能由单测/假 SDK 覆盖：Node v26 会重注入 `SYSTEMROOT`，空/缺失时 node.exe 自身先以 134 崩溃，无法从外部构造真实 runner 场景。
 - 实测边界：PTC 最小环境（只带 `PATH`/`PATHEXT`/`SystemRoot`/`WINDIR`/`TEMP`/`TMP`）在 provider 提供 Host `LOCALAPPDATA` 时已启动真实 MXC 的 Node 工作负载，且 PSEC 仍将工作负载内的 `LOCALAPPDATA`/`TEMP`/`TMP` 重写为每轮容器 profile；provider 单测验证连续两次 `confine()` 会读取变化后的 Host 值；控制模式下该最小环境也已由真实 MXC 集成测试验证（`runner-control.test.mjs`）。live `web` profile 已安装 0.1.3，但 live PTC `code run` 端到端仍待复测。
 - 不把宿主 temp 或 `getTemporaryFilesPolicy()` 返回目录加入 `readwritePaths`；不尝试让 `TEMP` 指回 DSH 私有 temp。
@@ -109,7 +109,7 @@ MXC 的 `getPlatformSupport()`/`getAvailableBackends()` 在本机每次约 2–4
 ### 3.6 生命周期与 MXC Job
 
 - DSH 在 Windows 上通过 `dsh-subprocess-local` 私有 runner 将 MXC runner 放入匿名 Job（`KILL_ON_JOB_CLOSE | BREAKAWAY_OK`）；超时/取消时向私有 runner 发 terminate，由其调用 `TerminateJobObject`。
-- MXC 在 runner 进程内启动工作负载后将其加入自己的 `UiJobObject`（仅 `KILL_ON_JOB_CLOSE`，无 `BREAKAWAY_OK`）；清理时调用 `TerminateJobObject`。MXC 进程树只有 runner、工作负载及其 `conhost.exe`，未观察到 `wxc-*`/`mxc-*` 持久守护进程。
+- MXC 在 runner 进程内以 `CreateProcessW(CREATE_SUSPENDED)` 启动工作负载，将其加入自己的 `UiJobObject`（仅 `KILL_ON_JOB_CLOSE`，无 `BREAKAWAY_OK`）后才恢复运行，因此工作负载在加入 Job 前不会生成任何后代；清理时调用 `TerminateJobObject`。MXC 进程树只有 runner、工作负载及其 `conhost.exe`，未观察到 `wxc-*`/`mxc-*` 持久守护进程。
 - 直接 `TerminateProcess(mxcRunner)` 时 MXC Job 关闭并杀掉工作负载；工作负载内尝试 `CreateProcessW(CREATE_BREAKAWAY_FROM_JOB)` 失败（Win32 error 5），无子进程生成。MXC 自身 timeout 路径也能终止整棵进程树。DSH 正常终止路径直接杀 Job，不依赖 runner 的 JS 信号处理器。
 - 正常退出时 runner 在 `finally` 中 `dispose()`，每轮容器 profile 被清理；强杀会跳过 MXC 的优雅 teardown（审计/捕获/代理/防火墙清理等）。受测路径未发现持久容器/守护进程残留，但不能把强杀当作完整的崩溃清理保证。
 - 风险/边界：DSH Job 允许 breakaway，当前“不可逃逸”依赖 MXC 自己的 Job 不允许 breakaway；若未来 MXC 路径不再创建 Job，需要重新评估。SDK 契约假定 `spawnWithExtendedOptions` 拒绝代表工作负载未启动/已清除；若 SDK 在原生进程已创建后才抛错（如 `MxcProcess` 构造失败），runner 无句柄可用，仍按启动失败分类，由 SDK 异步释放；该边界未在真实主机观察到。
@@ -221,7 +221,7 @@ runner 实际生成的 `ContainerRequest` 示例（workspace-write）：
 
 ## 6. 调研来源
 
-- MXC 官方：<https://github.com/microsoft/mxc>、<https://learn.microsoft.com/windows/apps/develop/mxc/>
+- MXC 官方：<https://github.com/microsoft/mxc>、<https://learn.microsoft.com/windows/apps/develop/mxc/>、快速入门 <https://learn.microsoft.com/windows/apps/develop/mxc/quickstart>
 - Node SDK：<https://www.npmjs.com/package/@microsoft/mxc-sdk>
 - 本地 MXC checkout（只读调研）：`D:\Project\sandbox\mxc`（`v1.2.0` 为实测基线，`v1.3.0` 为升级评估）
   - `docs/backends/process-container/filesystem.md`、`os-version-support.md`、`networking.md`、`UIPolicy_Schema.md`

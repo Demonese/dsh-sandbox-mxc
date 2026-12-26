@@ -88,7 +88,7 @@ host 检测位于 `test/support/mxc-host.mjs`。它不导入被测的 `src/t1.js
 
 ### runner 真实 MXC 集成
 
-- 启动前失败（空 CLI、非法 payload、read-only 携带写根、卷根写授权、UNC workspace、空 `LOCALAPPDATA`）输出单行 `mxc-runner: ...` + 127，且工作负载不启动；缺失可执行文件也归为启动失败（退出 127，stderr 单行）。
+- 启动前失败（空 CLI、非法 payload、read-only 携带写根、卷根写授权、UNC workspace、空 `LOCALAPPDATA`）输出单行 `mxc-runner: ...` + 127，且工作负载不启动；缺失可执行文件也归为启动失败（退出 127，stderr 单行；实测文案见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) §2.5）。
 - 退出码：7 与 127 透传，且工作负载退出 127 不带启动失败签名；`0xC0000142`、`-1`、`0x100000007` 与直接 Node 子进程的父进程观察值一致。
 - `read-only`：ambient 读成功、容器 temp 可写、workspace 与外部写入被拒；`workspace-write`：workspace 与额外根可写、外部拒绝；特殊 workspace/cwd（空格、Unicode、shell 元字符、workspace 外 cwd）。
 - argv 精确保真：引号、空串、尾随反斜杠、换行、Unicode 与确定性伪随机 fuzz 语料；环境字符串精确转发，仅 `TEMP`/`TMP`/`LOCALAPPDATA` 被重写为容器 temp/profile；PTC 最小环境（仅 `PATH`/`PATHEXT`/`SYSTEMROOT`/`WINDIR`/`TEMP`/`TMP`）配合 Host `LOCALAPPDATA` hint 可启动 Node 工作负载。

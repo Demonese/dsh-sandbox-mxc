@@ -26,7 +26,7 @@
 
 ## 2. 组合与替换
 
-DSH base 中与 sandbox seam 相关的行为：`sandbox`（`@deepseek-ai/dsh-sandbox-local`）提供 `ctx.sandbox`，在 Windows 上选择 `windows-acl`；`sandbox-policy`（`@deepseek-ai/dsh-sandbox-policy`）、`pwsh-sandbox`（`@deepseek-ai/dsh-pwsh-sandbox`）与 `fs-sandbox`（`@deepseek-ai/dsh-fs-sandbox`）是消费者，本插件不替换它们。本 bundle 的 `cordis.patch.yml`：
+DSH base 中与 sandbox seam 相关的行为：`sandbox`（`@deepseek-ai/dsh-sandbox-local`）提供 `ctx.sandbox`，在 Windows 上选择 `windows-acl`；`sandbox-policy`（`@deepseek-ai/dsh-sandbox-policy`，解析每次调用的模式、workspace 与额外可写根）、`pwsh-sandbox`（`@deepseek-ai/dsh-pwsh-sandbox`，Windows 上消费 `ctx.sandbox` 的 shell 执行器）与 `fs-sandbox`（`@deepseek-ai/dsh-fs-sandbox`，按策略约束文件工具）是消费者，本插件不替换它们。本 bundle 的 `cordis.patch.yml`：
 
 ```yaml
 - id: sandbox
@@ -88,7 +88,7 @@ DSH base 中与 sandbox seam 相关的行为：`sandbox`（`@deepseek-ai/dsh-san
 - `DENIAL_SIGNATURES`：`access is denied`、`access to the path`、`permission denied`、`operation not permitted`。
 - `ENFORCEMENT`：`'partial'`。
 
-DSH 消费者先按 rule 检查退出码门，再对 stderr 的非 informational 行做大小写不敏感匹配：runner failure 要求退出码与 fatal signature 同时命中；denial 仅在非零退出且某条 stderr 行匹配签名时成立。工作负载自身退出 127 不带前缀，因此不会被误判为启动失败（判定细节见 5.2）。
+DSH 消费者先按 rule 检查退出码门，再对 stderr 的非 informational 行做大小写不敏感匹配：runner failure 要求退出码与 fatal signature 同时命中；denial 仅在非零退出且某条 stderr 行匹配签名时成立。工作负载自身退出 127 不带前缀，因此不会被误判为启动失败（判定细节见 5.2）。命中该 rule 的 runner 启动前失败，DSH 在前台归类为 `SANDBOX_UNAVAILABLE`（`SandboxUnavailableError`），且工作负载未启动；MXC 启动错误中的路径等原生诊断会进入该错误详情。
 
 `enforcement: 'partial'` 是事实而非保守声明：只读模式下容器 temp/profile 仍可写，且宿主目录上 `ALL_APPLICATION_PACKAGES` 隐式写 ACE 可能造成额外可写；这些例外不随调用变化，因此固定报告 `partial`。
 

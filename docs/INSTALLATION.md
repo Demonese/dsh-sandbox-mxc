@@ -33,7 +33,7 @@ dsh plugin --profile <profile> add '.\dist\local-dsh-sandbox-mxc-0.1.3.tgz'
 
 `dsh plugin --profile <profile> <args...>` 会把参数转发给该 profile 目录中的 pnpm；tarball 安装会记录为 `file:` 依赖。当前 live `web` profile 已安装 `0.1.3`（`file:` 指向上述压缩包，安装后的包版本已核对为 `0.1.3`）；但 live PTC `code run` 端到端仍未复测，详见 [测试与验证](TESTING.md)。
 
-如果 pnpm 因 `koffi`/`node-pty` 的安装脚本阻止安装，可在确认包来源可信后使用 `--ignore-scripts`。本插件不使用 PTY；ProcessContainer、继承 stdio 与真实 DSH 调用在构建脚本被阻止时仍已验证可用。
+`koffi`/`node-pty` 的安装脚本可能被包管理器阻止：本机验证环境中是被 npm 12 阻止，`file:` 安装首次也可能被 pnpm 阻止；可在确认包来源可信后使用 `--ignore-scripts`。本插件不使用 PTY；ProcessContainer、继承 stdio 与真实 DSH 调用在构建脚本被阻止时仍已验证可用。
 
 ### 链接本仓库 checkout
 
