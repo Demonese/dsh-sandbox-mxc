@@ -2,8 +2,6 @@
 
 当前版本为 `0.1.3`（`@microsoft/mxc-sdk@1.3.0`），当前主机 DSH 为 `0.3.0-rc.5`。本文记录测试命令、自动化覆盖、结果基线、覆盖率、隔离 headless 端到端、超时/取消/清理实验，以及仍需手工核对的项目。安全/语义限制与验证缺口见 [LIMITATIONS.md](LIMITATIONS.md)；实现与实测依据见 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [MXC-INTEGRATION.md](MXC-INTEGRATION.md)。
 
-相关文档：[README](../README.md)、[ARCHITECTURE.md](ARCHITECTURE.md)、[MXC-INTEGRATION.md](MXC-INTEGRATION.md)、[DECISIONS.md](DECISIONS.md)、[LIMITATIONS.md](LIMITATIONS.md)、[DEVELOPMENT.md](DEVELOPMENT.md)。
-
 ## 1. 测试命令
 
 ```powershell
@@ -92,7 +90,7 @@ host 检测位于 `test/support/mxc-host.mjs`。它不导入被测的 `src/t1.js
 - 退出码：7 与 127 透传，且工作负载退出 127 不带启动失败签名；`0xC0000142`、`-1`、`0x100000007` 与直接 Node 子进程的父进程观察值一致。
 - `read-only`：ambient 读成功、容器 temp 可写、workspace 与外部写入被拒；`workspace-write`：workspace 与额外根可写、外部拒绝；特殊 workspace/cwd（空格、Unicode、shell 元字符、workspace 外 cwd）。
 - argv 精确保真：引号、空串、尾随反斜杠、换行、Unicode 与确定性伪随机 fuzz 语料；环境字符串精确转发，仅 `TEMP`/`TMP`/`LOCALAPPDATA` 被重写为容器 temp/profile；PTC 最小环境（仅 `PATH`/`PATHEXT`/`SYSTEMROOT`/`WINDIR`/`TEMP`/`TMP`）配合 Host `LOCALAPPDATA` hint 可启动 Node 工作负载。
-- loopback 网络（`egress`/`ingress`/`hostLoopback` allow）；三并发工作负载获得不同 profile 且写入隔离；正常退出与直接终止 runner 后断言容器 temp/profile 清理（直接终止时工作负载心跳停止）；`cmd.exe` 与 PowerShell（含引号多语句）运行。
+- loopback 网络（`egress`/`ingress`/`hostLoopback` allow）；三并发工作负载获得不同 profile 且写入隔离；正常退出与直接终止 runner 后断言容器 temp/profile 清理；`cmd.exe` 与 PowerShell（含引号多语句）运行。
 
 ## 3. 结果与基线
 
@@ -146,7 +144,7 @@ live `web` profile 已安装 `0.1.3`：profile 的 `file:` 依赖指向 `dist/lo
 
 ## 6. 超时/取消/清理实验
 
-以下为真实 SDK + 真实 DSH private runner 的本机实测记录（MXC 1.2.0 调研轮次）；标注自动化的项目由当前 `npm test` 覆盖。DSH 在 Windows 上通过 `dsh-subprocess-local` 私有 runner 创建 Job（`KILL_ON_JOB_CLOSE | BREAKAWAY_OK`），并把 MXC runner 作为直接目标；MXC 在 runner 进程内为工作负载创建自己的 Job（仅 `KILL_ON_JOB_CLOSE`，禁止 breakaway），退出与清理由这两层 Job 保证。
+以下为真实 SDK + 真实 DSH private runner 的本机实测记录（MXC 1.2.0 调研轮次）；标注自动化的项目由当前 `npm test` 覆盖。两层 Job 的所有权与标志见 [ARCHITECTURE.md](ARCHITECTURE.md) 7.1（DSH 私有 runner Job 与 runner 进程内的 MXC Job），退出与清理由这两层 Job 保证。
 
 | 场景 | 操作 | 结果 |
 | --- | --- | --- |
@@ -159,14 +157,14 @@ live `web` profile 已安装 `0.1.3`：profile 的 `file:` 依赖指向 `dist/lo
 | 正常退出 | 1.5 秒工作负载 | 正常完成；Job active=0；容器 profile 被清理 |
 | 直接杀 MXC runner（自动化） | `child.kill()` 终止 runner | 工作负载心跳停止；容器 temp/profile 清理；断言 runner 非正常退出 |
 
-未观察到 `wxc-*`/`mxc-*` 持久守护进程；MXC 进程树只有 runner、工作负载与其 `conhost.exe`。DSH headless 硬超时（第 5 节）进一步验证了端到端：DSH 终止 Job 后工作负载未继续执行/写结束标记，未发现残留进程。
+进程树组成与无持久守护进程的观察见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) §3.6。DSH headless 硬超时（第 5 节）进一步验证了端到端：DSH 终止 Job 后工作负载未继续执行/写结束标记，未发现残留进程。
 
 边界：
 
-- DSH Job 允许 breakaway（`KILL_ON_JOB_CLOSE | BREAKAWAY_OK`）；当前“不可逃逸”依赖 MXC 自己的 Job（仅 `KILL_ON_JOB_CLOSE`，禁止 breakaway）。若未来 MXC 路径不再创建 Job，需要重新评估并补回归测试。
+- DSH Job 允许 breakaway、当前“不可逃逸”依赖 MXC Job 的设计边界见 [ARCHITECTURE.md](ARCHITECTURE.md) 7.1；若未来 MXC 路径不再创建 Job，需要重新评估并补回归测试。
 - DSH 的 `WindowsJobOwner` 在 grace 后的第二次 `SIGKILL` 对 Job owner 是 no-op；若 private runner 卡死，DSH 没有强制杀它的额外 Job 路径（仅 IPC 失败路径会强杀）。本轮 terminate 路径迅速，未观察到卡死。
-- 强杀会跳过 MXC 的优雅 teardown（审计、捕获、代理、防火墙清理等）；受测路径无残留，但不能作为崩溃清理的完整保证。
-- runner 信号自动化测试用 fake SDK 的 `process.emit('SIGINT')` 模拟信号，不代表真实 OS 控制台信号；真实 Ctrl+C 与 DSH Job 超时/取消路径目前为手动/headless 实验。
+- 强杀会跳过 MXC 的优雅 teardown，不构成崩溃清理的完整保证（见 [LIMITATIONS.md](LIMITATIONS.md) 第 3 节）。
+- runner 信号自动化使用 fake SDK 的进程内模拟；真实控制台信号与 DSH Job 超时/取消的自动化状态见第 7 节。
 - DSH 现有“创建→Assign”窗口若被外部强杀，可能遗留挂起 target；这是 DSH 既有局限，不是本插件引入。
 - SDK spawn 边界假设与 PTY 不在范围内的说明见 [LIMITATIONS.md](LIMITATIONS.md)。
 
@@ -174,12 +172,12 @@ live `web` profile 已安装 `0.1.3`：profile 的 `file:` 依赖指向 `dist/lo
 
 以下项目目前为手动核对或不在 `npm test` 中：
 
-- pwsh 行为：`pwsh 7` / Windows PowerShell 5.1 的 `-EncodedCommand` 与 `-OutputFormat Text`、CLIXML、错误/进度 stderr、长度上限；以及 MXC 只读下 `LanguageMode` 为 `FullLanguage`、命名管道服务器与管道 stdio 可用。实测见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) 的 PowerShell 评估。
+- pwsh 行为：`-EncodedCommand`/`-OutputFormat Text`/CLIXML/长度上限评估与只读 `FullLanguage`、命名管道语义；实测见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) §3.7，与 DSH 提示的差异见 [LIMITATIONS.md](LIMITATIONS.md)。
 - 真实 OS 控制台信号（如 Ctrl+C）：runner 的信号处理只用 fake SDK 的进程内信号模拟；真实控制台信号未自动化。DSH 正常终止依赖 Job，不依赖 JS 信号处理器。
 - DSH Job 超时/取消的自动化端到端：不在 `npm test` 中；目前由手动/headless 实验与直接终止 runner 的自动清理覆盖。
-- live PTC `code run` 端到端：live `web` profile 已安装 `0.1.3`，但尚未在该 profile 上运行真实 `code run`；自动化使用真实 MXC + 模拟 DSH 形状的 fd 7。
-- 隔离 headless 离线 mock 端到端：前述一次性本地脚本，未纳入仓库与 `npm test`；修复后的 PTC `LOCALAPPDATA` 未在该路径重跑。
-- 真实模型 key、真实互联网、映射网络驱动器、Volume GUID、长路径与重解析点逃逸等验证缺口见 [LIMITATIONS.md](LIMITATIONS.md) 第 3 节。
+- live PTC `code run` 端到端：尚未在 live profile 上运行真实 `code run`（安装状态见第 3 节）；自动化使用真实 MXC + 模拟 DSH 形状的 fd 7。
+- 隔离 headless 离线 mock 端到端：前述一次性本地脚本，未纳入仓库与 `npm test`（修复后未重跑，见第 5 节）。
+- 其余验证缺口见 [LIMITATIONS.md](LIMITATIONS.md) 第 3 节。
 
 ## 相关文档
 

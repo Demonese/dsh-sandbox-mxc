@@ -31,7 +31,7 @@ dist/local-dsh-sandbox-mxc-0.1.3.tgz
 dsh plugin --profile <profile> add '.\dist\local-dsh-sandbox-mxc-0.1.3.tgz'
 ```
 
-`dsh plugin --profile <profile> <args...>` 会把参数转发给该 profile 目录中的 pnpm；tarball 安装会记录为 `file:` 依赖。当前 live `web` profile 已安装 `0.1.3`（`file:` 指向上述压缩包，安装后的包版本已核对为 `0.1.3`）；但 live PTC `code run` 端到端仍未复测，详见 [测试与验证](TESTING.md)。
+`dsh plugin --profile <profile> <args...>` 会把参数转发给该 profile 目录中的 pnpm；tarball 安装会记录为 `file:` 依赖。当前 live 安装与 live PTC `code run` 端到端的复测状态见 [测试与验证](TESTING.md) 的“当前 live 状态”。
 
 `koffi`/`node-pty` 的安装脚本可能被包管理器阻止：本机验证环境中是被 npm 12 阻止，`file:` 安装首次也可能被 pnpm 阻止；可在确认包来源可信后使用 `--ignore-scripts`。本插件不使用 PTY；ProcessContainer、继承 stdio 与真实 DSH 调用在构建脚本被阻止时仍已验证可用。
 
@@ -87,7 +87,7 @@ dsh --profile headless --permission-mode workspace-write --approval-policy never
 ## 升级与回滚
 
 - 生成新发布包使用 [开发与发布](DEVELOPMENT.md) 中的打包流程；随后再次执行 `dsh plugin --profile <profile> add '.\dist\local-dsh-sandbox-mxc-<version>.tgz'` 安装新快照。
-- 当前 live `web` profile 已从旧快照升级到 `0.1.3`；升级后应复测 live PTC `code run` 端到端。
+- 升级后应复测 live PTC `code run` 端到端；当前 live 状态见 [测试与验证](TESTING.md) 的“当前 live 状态”。
 - 需要回滚时，可在停止相关 profile 进程后安装旧的发布包；若不需要该插件，直接移除 bundle 即可恢复内置 `sandbox` 行。
 
 ## 卸载

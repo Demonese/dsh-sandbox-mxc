@@ -1,6 +1,6 @@
 # 架构与运行流程
 
-本文面向维护者，说明 `@local/dsh-sandbox-mxc` 的目标边界、DSH seam 接入、策略映射（本文是该主题的规范来源）、runner 执行、DSH 子进程控制通道与生命周期模型。范围只覆盖 `ctx.sandbox` seam；`sandbox-policy`、`pwsh-sandbox`、`fs-sandbox` 等消费者保持原样。当前插件版本 `0.1.3`，MXC SDK `1.3.0`；live `web` profile 已安装 `0.1.3`（`file:` dist 包，安装包版本已核对），live PTC `code run` 端到端仍待复测，实时状态与验证记录见 [TESTING.md](TESTING.md) 与 [DEVELOPMENT.md](DEVELOPMENT.md)。相关文档清单见文末。
+本文面向维护者，说明 `@local/dsh-sandbox-mxc` 的目标边界、DSH seam 接入、策略映射（本文是该主题的规范来源）、runner 执行、DSH 子进程控制通道与生命周期模型。范围只覆盖 `ctx.sandbox` seam；`sandbox-policy`、`pwsh-sandbox`、`fs-sandbox` 等消费者保持原样。当前插件版本 `0.1.3`，MXC SDK `1.3.0`；live 安装与 PTC 复测状态见 [TESTING.md](TESTING.md) 与 [DEVELOPMENT.md](DEVELOPMENT.md)。相关文档清单见文末。
 
 ## 1. 目标与边界
 
@@ -10,10 +10,7 @@
 | --- | --- |
 | 包 | `@local/dsh-sandbox-mxc` |
 | Bundle | `cordis.patch.yml`；`dsh.bundle.platforms: ["win32"]` |
-| DSH | `>=0.3.0-rc.1`（`engines.dsh`） |
-| Node.js | `^24.22.3 \|\| >=26.13.1`（`engines.node`） |
-| 后端依赖 | `@microsoft/mxc-sdk@1.3.0`（精确锁定） |
-| 主机 | 仅 Windows（`win32`）；是否可用以运行时 host T1 探测为准 |
+| 版本与环境 | DSH / Node.js / MXC SDK / 主机要求见 [README](../README.md) 与 [INSTALLATION.md](INSTALLATION.md)；仅 Windows（`win32`），是否可用以运行时 host T1 探测为准 |
 | 隔离档 | 仅 ProcessContainer + BaseContainer（T1）；不支持 T2/T3（AppContainer BFS / DACL）以及 ProcessContainer 之外的 backend |
 
 不变量：
@@ -54,7 +51,7 @@ DSH base 中与 sandbox seam 相关的行为：`sandbox`（`@deepseek-ai/dsh-san
 2. **调用方 argv 校验**：`toWindowsCommandLine(argv)` 检查 argv 为非空数组、所有元素为字符串、不含 NUL、`argv[0]` 非空，且序列化后不超过 Windows 命令行上限；不合法时抛 `TypeError` / `RangeError`。
 3. **策略映射、Host hint 与 payload**：`buildRunnerPolicy(policy)` 生成映射；每次 `confine()` 都读取 Host 的 `LOCALAPPDATA`，仅当它是存在的本地非卷根目录时附加为 `hostLocalAppData`；payload 校验后编码为单个 base64url JSON 参数。非法路径以 `SandboxInvalidRootError` 拒绝（细节见第 4 节）。
 4. **完整 wrapper 长度**：构造 `[process.execPath, runnerPath, '--policy', encodedPolicy, '--', ...argv]` 后再调用 `toWindowsCommandLine()` 校验整行。即使调用方 argv 单独合法，node、runner 脚本与 payload 的开销也可能让整行超过 32766 个 UTF-16 码元；超限必须在这里以 `RangeError` 拒绝，不能等到 DSH spawn 才报 `ENAMETOOLONG`。
-5. **首次 host 级 T1 校验**：若本 Node 进程尚未缓存成功校验，动态 `import('@microsoft/mxc-sdk/v1')` 并执行 host 预检（`loadMxcSdk()` / `preflightBaseContainerHost(sdk)`；并发见 3.3）。检查 `win32` 平台、`getPlatformSupport()` 的 `isSupported` / `availableMethods` / `isolationTier` / 10 项 `uiCapabilities`，以及 `getAvailableBackends()` 至少提供一个 `processcontainer` 且**所有** `processcontainer` 条目的 `tier` 与 `ingressHostLoopbackAllow` 能力符合要求。完整判定字段与规则见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md)。
+5. **首次 host 级 T1 校验**：若本 Node 进程尚未缓存成功校验，动态 `import('@microsoft/mxc-sdk/v1')` 并执行 host 预检（`loadMxcSdk()` / `preflightBaseContainerHost(sdk)`；并发见 3.3）：检查 `win32` 平台与 host/backend 的 T1/UI 事实，全部满足才放行。完整判定字段与规则见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) §2.2。
 6. **返回**：再次执行 `signal?.throwIfAborted()`，返回 wrapper argv 以及 `enforcement: 'partial'`、`denialSignatures` 和 `runnerFailureRules` 的独立副本。
 
 返回的 argv 形状：
@@ -104,19 +101,19 @@ DSH 消费者先按 rule 检查退出码门，再对 stderr 的非 informational
 | `workspace-write` | `readwritePaths` = canonical workspace + `additionalWritableRoots`（来自 DSH `workspaceWritableRoots`）；`readonlyPaths` = 当前存在的本地盘符根。workspace 必须存在、为目录、非卷根、非 UNC，且不能解析到 UNC。 |
 | `cwd` | runner 构建请求时，若 cwd 未被任何读/写根覆盖，则把物理 cwd 追加到 `readonlyPaths`（不会使其可写）；原始或解析后的 UNC/网络 cwd 拒绝；cwd 必须是现存物理目录。 |
 | `additionalWritableRoots` | 仅在 `workspace-write` 进入 `readwritePaths`，并在沙箱子进程层生效；`read-only` 忽略。缺失、非目录、符号链接或 8.3 短路径由 DSH 的 `workspaceWritableRoots` 拒绝；卷根或 UNC 由本插件以 `SandboxInvalidRootError` 拒绝。 |
-| `danger-full-access` | 消费者不调用 `confine()`，工作负载不经过本插件；若误传给 `confine()` 则以 `TypeError` 拒绝。 |
+| `danger-full-access` | 不经过本插件（见第 1 节不变量）；误传给 `confine()` 以 `TypeError` 拒绝。 |
 | `sessionId` | 无 MXC 等价物；不复刻内置 Windows backend 的按会话私有 temp。容器 temp 语义见“环境”一行。 |
 | 超时 / 取消 | 不设置 MXC `timeoutMs`；由 DSH 消费者管理超时与取消，取消通过 DSH Job 终止（原因见 7.2）。 |
 | 网络 | 固定 `egress.default: 'allow'`、`ingress.default: 'allow'`、`hostLoopback: 'allow'`。DSH `SandboxMode` 不表达网络；该映射保持内置 Windows backend 不限网络的行为，不提供 egress 过滤。 |
-| UI | 固定 `ui: { disable: false }`，其余 UI 字段保持 MXC 默认拒绝；这是依赖 Win32k 的 `node.exe` / `pwsh.exe` 能启动的前提。host 必须报告全部 10 项 `uiCapabilities` 为 `true`，否则 fail closed。 |
+| UI | 固定 `ui: { disable: false }`，其余 UI 字段保持 MXC 默认拒绝；这是依赖 Win32k 的 `node.exe` / `pwsh.exe` 能启动的前提（host 10 项 UI 能力要求见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) §2.2/§2.3）。 |
 | 环境 | 完整转发 runner 环境，`inheritDefaultEnvironment: false`。`SystemRoot` 必须由调用方提供且非空/非纯空白；`LOCALAPPDATA` 缺失时依次使用 provider 每次 `confine()` 读取的 Host 值（payload 的 `hostLocalAppData`）与用户已知目录 `os.homedir()\AppData\Local`；调用方已提供时以调用方为准；显式空/纯空白值仍拒绝；`TEMP` / `TMP` 可能指向任意位置，明确不参与推导。PSEC 仍会把 `TEMP` / `TMP` / `LOCALAPPDATA` 重写为每轮容器 profile（`%LOCALAPPDATA%\Packages\sandbox.{GUID}\AC`），调用方传入的 `TEMP` / `TMP` 不生效。 |
-| `deniedPaths` | 省略，不生成 deny 列表（无插件级配置）。只读模式的读取范围是 ambient 读；容器 temp/profile 仍可写，宿主上带 `ALL_APPLICATION_PACKAGES` 隐式写 ACE 的目录也可能可写，因此 `enforcement` 固定报告 `'partial'`。 |
+| `deniedPaths` | 省略，不生成 deny 列表（无插件级配置）；只读模式的读取范围是 ambient 读。`enforcement` 固定报告 `'partial'`，具体例外见 3.4。 |
 
 ### 4.2 卷根、UNC、物理路径与 8.3/符号链接
 
 - **卷根**：`workspace-write` 下 workspace 或额外根为卷根时 fail closed（`SandboxInvalidRootError`），不静默放行或截断。MXC 的 `readwritePaths` 不把卷根级联授予写权限，无法表达“可写整个卷”；`read-only` 的本地盘符根则依赖只读卷根级联读来提供 ambient 读。
 - **UNC / 网络路径**：workspace、额外根或 cwd 为 UNC / 网络路径（普通 `\\server\share`、`//server/share`、扩展 `\\?\UNC\...`、大小写变体）时在启动前拒绝；解析到 UNC 的目录符号链接同样拒绝。不把 UNC 位置降级为只读根。
-- **物理路径**：`readwritePaths` 必须是物理目录路径。runner 启动前重新检查路径存在、是目录、非卷根，并要求 `canonicalizeExistingDirectory(path)` 的结果与传入路径一致（拒绝 junction、8.3 短路径等不一致形式）。DSH 在额外根层面也会拒绝 8.3 短路径与符号链接（`SandboxInvalidRootError`）。
+- **物理路径**：`readwritePaths` 必须是物理目录路径。runner 启动前重新检查路径存在、是目录、非卷根，并要求 `canonicalizeExistingDirectory(path)` 的结果与传入路径一致（拒绝 junction、8.3 短路径等不一致形式）。
 - **cwd**：原始 cwd 必须绝对、存在且为物理目录；解析后不得为 UNC（与 4.1 一致）。
 - **设备命名空间**：`\\.\`、`\\?\GLOBALROOT\`、`\\?\PIPE\` 等设备或不支持的扩展命名空间不被接受为受限根；`\\?\C:\...` 形式的本地扩展路径与 `\\?\Volume{GUID}\` 保留在路径识别层中。相关识别函数包括 `isAbsoluteWindowsPath`、`isDeviceNamespacePath`、`isUncWindowsPath` 与 `isWindowsVolumeRoot`；`\foo`、`C:foo` 这类非完全限定路径会被拒绝。
 
@@ -139,7 +136,7 @@ provider 将映射结果编码为**单个 argv 参数**的 base64url（无填充
 - **大小与编码**：JSON 上限 16384 字节；编码参数长度设上限（约 21.9k 字符）。单个 payload 的编码可能占据 wrapper 32766 字符预算的主要部分，因此实际可用的调用方 argv 明显小于 32766（完整 wrapper 校验见 3.1）。
 - **路径**：所有路径必须是绝对 Windows 路径、无 NUL、非设备命名空间、非 UNC；数组去重；未知字段在规范化时丢弃。
 - **模式不变量**：`read-only` 不得携带 `readwritePaths`；`workspace-write` 至少有一个写根且必须包含 `workspaceRoot`；写根不得为卷根。
-- **`hostLocalAppData`**：可选，必须是绝对本地非卷根路径。provider 在每次 `confine()` 读取 Host `LOCALAPPDATA`，仅当它是存在的本地非卷根目录时附加；runner 仅在调用方环境缺少 `LOCALAPPDATA` 时使用（调用方显式值优先；显式空/纯空白仍是启动前错误）。`TEMP` / `TMP` 不作为来源。该字段使 PTC `code run` 清理环境后仍能拿到真实 Host LocalAppData。
+- **`hostLocalAppData`**：可选，必须是绝对本地非卷根路径；取值与使用规则（provider 每次 `confine()` 读取 Host `LOCALAPPDATA`、调用方显式值优先、`TEMP` / `TMP` 不作为来源、显式空/纯空白仍是启动前错误）见 4.1“环境”一行。该字段使 PTC `code run` 清理环境后仍能拿到真实 Host LocalAppData。
 - **严格 CLI**：只接受 `node runner.js --policy <payload> -- <argv...>`；`--policy`、payload、`--` 的位置错误、argv 为空或含非字符串 token 都在启动前拒绝；分隔符 `--` 之后的调用方 argv 原样保留，包括本身看起来像 `--policy` 或 `--` 的 token。
 
 ## 5. Runner 执行流程
@@ -153,7 +150,7 @@ provider 将映射结果编码为**单个 argv 参数**的 base64url（无填充
 3. **模式判定**：若 `DSH_SUBPROCESS_CONTROL=pipe`，标记控制模式，命令改为在 MXC 内启动 bridge（第 6 节）；否则保持普通模式。
 4. **ContainerRequest**：`buildWorkloadRequest` 重新校验 payload，序列化命令（普通模式为调用方 argv；控制模式为 `[node, control-bridge.js, '--', ...callerArgv]`），以 runner 当前目录为 cwd 并转换为物理目录，把未被覆盖的 cwd 加入 `readonlyPaths`，并对每个写根执行启动时物理校验（存在、目录、非卷根、物理路径一致）。请求显式指定 `containment: { type: 'processcontainer' }`；完整字段、固定值与省略项（不发送 `deniedPaths`、`timeoutMs`、`containerName`、learning/capture 与 PTY 选项等）见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) 的请求构造章节。
 
-5. **SDK 加载与请求 probe**：`loadMxcSdk()` 动态加载 SDK；`probeBaseContainerRequest(sdk, request)` 对实际请求执行 `probe()`，并要求 `error` 缺失、`tier === 'base-container'`、`needsDaclAugmentation === false`、`probes.baseContainerApiPresent === true`、`probes.baseContainerSupportsIngressHostLoopbackAllow === true`，以及 `probes.uiCapabilities` 的 10 项全为 `true`。任何失败都在启动前。
+5. **SDK 加载与请求 probe**：`loadMxcSdk()` 动态加载 SDK；`probeBaseContainerRequest(sdk, request)` 对实际请求执行 `probe()` 并逐项校验 T1/UI 事实（完整字段清单见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) §2.3）。任何失败都在启动前。
 6. **启动**：安装 `SIGINT` / `SIGTERM` / `SIGBREAK` 处理器；普通模式以 `spawnWithExtendedOptions(request, { stdio: 'inherit' })` 启动；控制模式先打开继承的 fd 7（失败即启动前错误），再以 `stdio: 'pipes'` 启动 bridge。`spawn` 返回后 `started` 置为 `true` 并取得 `handle`。
 7. **等待**：普通模式 `await handle.wait()`；控制模式 `await runBridgedWorkload({ handle, controlSocket })`。结果必须是对象且 `exitCode` 为整数，否则按生命周期错误处理。
 8. **退出与释放**：把工作负载 `exitCode` 写入 `process.exitCode`；`finally` 中移除信号处理器、销毁遗留的控制 socket，并调用 `handle.dispose()`（dispose 异常被吞掉，以保留已取得的工作负载退出码）。父 Node 不会自动采用 `wait()` 的退出码，runner 必须显式设置。
@@ -175,7 +172,7 @@ MXC 通过进程内 FFI（`mxc_spawn_extended_json`）启动工作负载，不�
 
 错误详情经 `errorDetail` 处理：折叠为单行、优先保留错误 code 与 message、最长 512 字符，避免原生多行诊断破坏行协议。`finally` 中的 `dispose()` 异常被忽略，不会覆盖已经得到的工作负载退出码。
 
-判定边界假设：如果 MXC SDK 在原生进程已经创建后才抛错（例如进程对象构造失败），runner 无法取得句柄，仍会按启动前失败分类；SDK 自身的失败清理路径（如 `beginFailedSpawnCleanup` / `createSandboxProcess`）与异步释放负责回收资源。该契约假设及验证状态见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) 与 [LIMITATIONS.md](LIMITATIONS.md)。
+判定边界假设：如果 MXC SDK 在原生进程已经创建后才抛错（例如进程对象构造失败），runner 无法取得句柄，仍会按启动前失败分类；SDK 自身的失败清理路径（如 `beginFailedSpawnCleanup` / `createSandboxProcess`）与异步释放负责回收资源。该契约假设及验证状态见 [LIMITATIONS.md](LIMITATIONS.md)。
 
 ### 5.3 环境与路径校验
 
@@ -183,7 +180,7 @@ runner 在启动前独立重做以下检查，不假设 provider 的结果在启
 
 - **路径**：workspace、写根与 cwd 拒绝 UNC；写根必须存在、为目录、非卷根且物理路径一致；原始 cwd 必须为绝对现存物理目录。
 - **payload**：重新校验 schema、模式不变量与所有路径（见 4.3）。
-- **环境（`buildChildEnvironment`）**：复制 runner 环境并丢弃 `undefined`；拒绝非字符串值、空 key 以及 key/value 中的 NUL；保留原键名（例如 `SystemRoot`）。`SystemRoot` 与 `LOCALAPPDATA` 按大小写不敏感检查存在和非空/非纯空白。`LOCALAPPDATA` 缺失时依次使用 payload 的 `hostLocalAppData` 与 `os.homedir()\AppData\Local`，两者都不可用时报 `environment is missing required MXC variable LOCALAPPDATA`；存在但为空/纯空白（例如 `LOCALAPPDATA=''` 或 `'   '`）时报 `environment variable ... must not be empty`。`TEMP` / `TMP` 可能指向任意位置，明确不作为 LocalAppData 来源。
+- **环境（`buildChildEnvironment`）**：复制 runner 环境并丢弃 `undefined`；拒绝非字符串值、空 key 以及 key/value 中的 NUL；保留原键名（例如 `SystemRoot`）。`SystemRoot` 与 `LOCALAPPDATA` 按大小写不敏感检查存在和非空/非纯空白。`LOCALAPPDATA` 缺失时的取值顺序与兜底见 4.1“环境”一行；两者都不可用时报 `environment is missing required MXC variable LOCALAPPDATA`，存在但为空/纯空白（例如 `LOCALAPPDATA=''` 或 `'   '`）时报 `environment variable ... must not be empty`。
 
 因此 PTC `code run` 的最小环境（只保留 `PATH` / `PATHEXT` / `SYSTEMROOT` / `WINDIR` / `TEMP` / `TMP`）在 provider 提供 Host hint 时可以启动真实工作负载；容器内 PSEC 仍会把 `TEMP` / `TMP` / `LOCALAPPDATA` 重写为每轮容器 profile。
 
@@ -193,7 +190,7 @@ MXC ProcessContainer 请求接收单个 Windows 命令行字符串而不是 argv
 
 总长度上限为 32766 个 UTF-16 码元（`CreateProcessW` 的 32767 个码元含终止 NUL，预留 1 个码元余量）。provider 校验完整 wrapper（3.1），runner 校验实际 `ContainerRequest.command`；控制模式下序列化的是 bridge 包装后的命令，不包含 payload，通常短于外层 wrapper。
 
-DSH 的 pwsh 执行器把脚本作为单个 `-Command` 参数；已评估将末尾参数改为 `-EncodedCommand <UTF-16LE base64>` 以简化转义，但**未采用**：需要额外 `-OutputFormat Text` 才能避免 pwsh 7 的 CLIXML 错误/进度输出，Windows PowerShell 5.1 上即使追加该参数仍输出 CLIXML，base64 约 2.67 倍膨胀并压低脚本长度上限，而且只覆盖 pwsh 7 的精确 argv 形状，其他 argv 仍需要通用序列化器。因此保留通用 `win32-command` 路径，详细评估见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md)。
+DSH 的 pwsh 执行器把脚本作为单个 `-Command` 参数；已评估 `-EncodedCommand <UTF-16LE base64>` 专用路径，但因 CLIXML/`-OutputFormat Text`、Windows PowerShell 5.1 回退、base64 膨胀压低长度上限与只覆盖 pwsh 7 精确 argv 形状而**未采用**，保留通用 `win32-command` 路径；完整评估见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) §3.7。
 
 ## 6. DSH 子进程控制通道（fd 7 / PTC `code run`）
 
@@ -256,8 +253,8 @@ MXC1（4 字节 ASCII 魔数） | type（1 字节：1=control，2=stderr） | �
 
 ### 6.5 失败分类、清理与依赖
 
-- **控制通道打开失败**：marker 存在但继承的 fd 7 缺失或无效时，runner 在 MXC 启动前打开通道失败，按启动前失败处理（`mxc-runner: ...` + `127`），工作负载不启动。
-- **真实目标启动失败**：MXC 工作负载（bridge）已启动后，target 不存在、无法启动或被信号终止时，bridge 输出 `mxc-control-bridge: target start failed: ...` 并以 `1` 退出；runner 原样转发退出码 `1`，不带 `mxc-runner:` 前缀，避免被误判为 `SANDBOX_UNAVAILABLE`。target 的正常退出码原样返回。
+- **控制通道打开失败**：marker 存在但继承的 fd 7 缺失或无效时，按启动前失败处理（见 5.2），工作负载不启动。
+- **真实目标启动失败**：归类见 5.2（bridge 以 `1` 退出、不带 `mxc-runner:` 前缀，避免被误判为 `SANDBOX_UNAVAILABLE`）；target 的正常退出码原样返回。
 - **清理**：直接终止 runner 时，MXC Job 关闭会清理 bridge 与 target，并清理每轮容器 temp/profile。控制模式下 MXC spawn 拒绝时，runner 的 `finally` 会销毁启动前已打开的继承控制 socket，仍按启动前失败分类。
 - **overlapped 依赖**：DSH 必须以 `'overlapped'` 模式创建并继承 fd 7（验证时 DSH `0.3.0-rc.3` 的 `dsh-subprocess-local` 如此；当前 `0.3.0-rc.5` 源码核对仍使用 `'overlapped'`）。普通 `'pipe'` 句柄在 Windows Node 上可能延迟写回调/数据，并可能让 `end()` 阻塞；非 overlapped 的第三方调用方不在支持范围。
 - **插件目录可读**：bridge 脚本必须由容器内 Node 读取，因此插件安装目录必须位于 MXC 只读根下且容器内可读（ambient 本地盘符根通常已覆盖）；否则 bridge 无法启动。
@@ -291,7 +288,7 @@ DSH 在 Windows 上不把目标直接放进宿主 Job；`dsh-subprocess-local` �
 
 - 每次调用创建独立的 MXC 进程与每轮容器 profile；provider/runner 没有共享的容器名或守护进程状态。3 个并发工作负载会得到 3 个不同 profile，且写入互相隔离。provider 侧唯一共享状态是 3.3 所述的 host 校验缓存与 single-flight。
 - 正常退出时，每轮 profile 被清理；销毁 runner 时，工作负载由 MXC Job 清理，容器 temp/profile 同样被清理；控制模式下 target 也随 MXC Job 清理。
-- 强杀会跳过 MXC 的优雅 teardown（例如审计/捕获收尾）；在受测路径上没有观察到持久容器、守护进程或残留工作负载，但不能把强杀当作完整清理保证。边界见 [LIMITATIONS.md](LIMITATIONS.md)。
+- 强杀会跳过 MXC 的优雅 teardown（例如审计/捕获收尾）；清理保证的边界见 [LIMITATIONS.md](LIMITATIONS.md)。
 - 实验证据与自动化覆盖（三并发 profile 隔离、直接终止清理、Job 终止与超时）见 [TESTING.md](TESTING.md)。
 
 ## 8. 相关文档

@@ -1,19 +1,10 @@
 # 开发与发布
 
-> **状态：** 仓库版本 `0.1.3`，依赖 `@microsoft/mxc-sdk@1.3.0`。live `web` profile 已安装 `0.1.3`（`file:` 包，安装版本已核对）；live PTC `code run` 端到端仍待复测。本文件记录开发命令、打包流程、目录职责、版本状态、实现状态与升级重验清单；测试命令细节与结果见 [测试与验证](TESTING.md)，tarball 安装见 [安装与使用](INSTALLATION.md)。
-
-相关文档：[README](../README.md)、[安装与使用](INSTALLATION.md)、[架构与运行流程](ARCHITECTURE.md)、[MXC 接入与实测记录](MXC-INTEGRATION.md)、[设计决策](DECISIONS.md)、[已知限制](LIMITATIONS.md)、[测试与验证](TESTING.md)。
+> **状态：** 仓库版本 `0.1.3`，依赖 `@microsoft/mxc-sdk@1.3.0`；发布与 live 安装状态见下文“当前版本与发布状态”。本文件记录开发命令、打包流程、目录职责、版本状态、实现状态与升级重验清单；测试命令细节与结果见 [测试与验证](TESTING.md)，tarball 安装见 [安装与使用](INSTALLATION.md)。
 
 ## 开发环境
 
-| 项 | 要求 |
-| --- | --- |
-| 平台 | Windows（`win32`）；bundle 仅在此平台生效；MXC ProcessContainer 要求受支持的 Windows 11 24H2+ build（26H2 ≥ `26300.9550`），以运行时探测为准 |
-| Node.js | `^24.22.3 \|\| >=26.13.1`（`engines.node`）；本机验证 Node `v26.15.0` |
-| DSH | `>=0.3.0-rc.1`（`engines.dsh`）；当前主机 `0.3.0-rc.5` |
-| MXC | `@microsoft/mxc-sdk@1.3.0`（精确锁定；仅使用 BaseContainer T1；不需要可选 NVX runtime） |
-
-完整环境要求与安装脚本提示（`koffi`/`node-pty`）见 [安装与使用](INSTALLATION.md)。
+平台、Node.js、DSH 与 MXC SDK 的版本要求见 [安装与使用](INSTALLATION.md) 的“环境要求”（含本机验证版本与 `koffi`/`node-pty` 安装脚本提示）；bundle 仅在 Windows（`win32`）生效，主机 build 要求以运行时探测为准。
 
 ## 常用命令
 
@@ -27,7 +18,7 @@ npm run pack:dist
 
 - `npm test` 以 `node --test --test-concurrency=1 "test/*.test.mjs"` 串行运行。DSH peer 解析规则、在 MXC 沙箱外运行完整 MXC 集成用例的要求、覆盖率命令与当前验证证据统一见 [测试与验证](TESTING.md)。
 - `npm run pack:dist` 生成发布包，流程见下节。
-- Runner 手动 CLI（调试用）：`node runner.js --policy <base64url-json> -- <argv...>`；无效输入会以 `mxc-runner: ...` + 退出码 127 拒绝且不启动工作负载。payload 形状见 [架构与运行流程](ARCHITECTURE.md)，相关测试见 [测试与验证](TESTING.md)。
+- Runner 手动 CLI（调试用）：`node runner.js --policy <base64url-json> -- <argv...>`；无效输入的行为见 [测试与验证](TESTING.md) 第 1 节，payload 形状见 [架构与运行流程](ARCHITECTURE.md)。
 - `.gitattributes` 强制 LF；文档存在性、本地链接与行尾由 `test/manifest.test.mjs` 检查，修改后可用 `git add --renormalize .` 与 `git ls-files --eol` 核对。
 
 ## 打包与发布流程
@@ -40,13 +31,7 @@ npm run pack:dist
 - 产物写入 `dist/local-dsh-sandbox-mxc-<version>.tgz`，版本号取自 `package.json`。当前 `0.1.3` 的包为 `dist/local-dsh-sandbox-mxc-0.1.3.tgz`（已生成）。
 - 打包使用仓库根目录下的 `.npm-cache/`，不依赖全局 npm cache；`dist/` 与 `.npm-cache/` 均被 `.gitignore` 忽略，不进版本库。
 - 使用仓库内 cache 是为了与全局 cache 隔离。历史上受限终端写入全局 cache 曾出现 EPERM，因此脚本固定使用仓库内 cache；这不代表当前环境存在权限问题。
-- 安装 tarball 的示例（PowerShell，仓库根目录）：
-
-  ```powershell
-  dsh plugin --profile <profile> add '.\dist\local-dsh-sandbox-mxc-0.1.3.tgz'
-  ```
-
-  安装会记录为 `file:` 依赖；更多安装、升级与卸载命令见 [安装与使用](INSTALLATION.md)。
+- 安装 tarball 的命令与 `file:` 依赖说明见 [安装与使用](INSTALLATION.md) 的“从发布包安装”与“升级与回滚”。
 
 ## 目录结构与模块职责
 
@@ -101,23 +86,18 @@ npm run pack:dist
 
 已完成：
 
-- [x] MXC BaseContainer（T1）provider/runner 基线（0.1.0）：共享 T1-only 校验、fail closed、host 校验成功缓存与并发冷启动 single-flight、runner 请求级 probe。
-- [x] 调研 MXC 1.2.0 的 T1 边界与 UI/文件系统/ACL/temp/网络/拒绝分类，并核对 Node/OS 要求与可选 NVX runtime（不需要）；升级并精确锁定 MXC SDK `1.3.0`，同步 lockfile 与 manifest 断言，核对 typed V1/T1 字段、环境变量覆盖限制、PTY 与新增 dev-only services（无破坏性变化；见 [MXC 接入与实测记录](MXC-INTEGRATION.md)）。
-- [x] DSH 策略与请求映射：ambient 读、workspace/额外可写根、UI、固定 allow-all 网络、路径/卷根校验；runner 的 argv 序列化、继承 stdio、退出码转发、信号处理与 dispose。
-- [x] PTC `code run` 最小环境的 `LOCALAPPDATA` 修复（0.1.1）：provider 每次 `confine()` 读取 Host 值，runner 使用 Host hint 或用户目录兜底（忽略 `TEMP`/`TMP`）。
-- [x] DSH 子进程控制通道 fd 7 桥接（0.1.2）：仅 marker 存在时启用，`MXC1` 帧、raw fallback、双向背压、target 启动失败分类、缺少 fd 7 的启动前 fail closed；真实 MXC 端到端、帧/代理测试与直接终止清理验证（细节见 [架构与运行流程](ARCHITECTURE.md)）。
+- [x] 0.1.0–0.1.3 各版本里程碑见上方“版本历史”；实现细节见 [架构与运行流程](ARCHITECTURE.md)。
+- [x] MXC 1.2.0 调研与 1.3.0 升级核对（T1 边界、UI/文件系统/ACL/temp/网络、typed V1、环境变量覆盖限制与 dev-only services；无破坏性变化，见 [MXC 接入与实测记录](MXC-INTEGRATION.md)）。
 - [x] 校准 `denialSignatures`、`runnerFailureRules` 与 `enforcement: partial`，区分启动前失败与工作负载退出/拒绝。
-- [x] `describe()` 保持 `undefined`（受 DSH runner 联合类型限制）。
-- [x] 自动化测试、假 SDK 失败分类、真实 MXC 集成、隔离 headless 端到端（离线 mock）、额外可写根、启动失败分类与超时/取消/清理验证；MXC SDK `1.3.0` + 当前 DSH 的完整测试与覆盖率验证已在 MXC 沙箱外完成，范围与当前证据见 [测试与验证](TESTING.md)。
-- [x] 评估 `pwsh -EncodedCommand` 专用路径；确认 CLIXML、5.1 回退、长度与覆盖面代价后未采用，保留通用 Windows 命令行序列化（见 [MXC 接入与实测记录](MXC-INTEGRATION.md)）。
-- [x] 0.1.3 版本升级、`pack:dist` 打包流程与发布包生成。
-- [x] 将 `0.1.3` 安装到 live `web` profile（`file:` 包，安装版本已核对）。
+- [x] `describe()` 保持 `undefined`（见 [设计决策](DECISIONS.md) D7）。
+- [x] 评估 `pwsh -EncodedCommand` 后未采用，保留通用 Windows 命令行序列化（见 [MXC 接入与实测记录](MXC-INTEGRATION.md) §3.7）。
+- [x] 全部验证范围与当前证据（单元、假 SDK、真实 MXC 集成、隔离 headless 离线 mock、完整测试与覆盖率）见 [测试与验证](TESTING.md)。
 
 仍待完成：
 
-- [ ] live PTC `code run` 端到端复测（live `web` profile 已安装 `0.1.3`，但该路径尚未验收）。
+- [ ] live PTC `code run` 端到端复测（该路径尚未验收，见 [测试与验证](TESTING.md) 第 3 节）。
 - [ ] MXC 专属 Config Schema（读取范围、额外只读根、网络、deny 列表、内部 timeout 等）；当前为固定决策实现，见 [设计决策](DECISIONS.md) D6。
-- [ ] 真实模型 key（`DEEPSEEK_API_KEY` 路径）、真实互联网、映射网络驱动器/`\\?\Volume{GUID}`/长路径、崩溃/启动窗口、可写根内重解析点逃逸、DSH Job 超时自动化的完整验证矩阵。
+- [ ] 补齐 [已知限制](LIMITATIONS.md) 第 3 节所列验证缺口的完整矩阵（真实模型 key、真实互联网、路径矩阵、崩溃/启动窗口、重解析点逃逸、DSH Job 超时自动化）。
 - [ ] DSH 上游提供 MXC runner 身份后再评估 `describe()` 的返回值。
 
 其余验证缺口与限制见 [已知限制](LIMITATIONS.md)。
@@ -126,7 +106,7 @@ npm run pack:dist
 
 升级 DSH 或 `@microsoft/mxc-sdk` 时逐项重验：
 
-1. `getPlatformSupport`/`getAvailableBackends`/`probe` 字段与 T1 事实；`needsDaclAugmentation`、`baseContainerApiPresent`、`ingressHostLoopbackAllow`、全部 `processcontainer` 条目、10 项 `uiCapabilities` 与 warnings 语义。
+1. T1 判定字段与 warnings 语义的完整清单见 [MXC 接入与实测记录](MXC-INTEGRATION.md) §2.2/§2.3。
 2. `readonlyPaths` 卷根级联读、`readwritePaths` 卷根不级联、写根物理路径约束、UNC/设备路径/扩展路径识别。
 3. UI 默认行为与 `disable: false`；`node`/`pwsh`/`.NET` 启动。
 4. PSEC `TEMP`/`TMP`/`LOCALAPPDATA` 重定向、正常退出与直接终止后的清理、三并发 profile 隔离；PTC `code run` 最小环境与 provider 每次 `confine()` 的 Host `LOCALAPPDATA` hint。
