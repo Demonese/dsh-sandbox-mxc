@@ -1,6 +1,6 @@
 # 架构与实现
 
-> **状态：** provider/runner 已实现；仓库版本 0.1.2 已通过 136 项自动化测试（单元、假 SDK 失败分类、真实 MXC 集成、DSH 形状控制通道、PTC 最小环境、三并发与直接终止清理）、此前隔离 DSH headless profile 端到端验证（离线 mock 模型）以及超时/取消/清理实验。0.1.2 在 0.1.1 的 PTC `LOCALAPPDATA` 修复之上，桥接 DSH 子进程控制通道（fd 7）；live `web` profile 仍为 0.1.1（待授权更新），因此 live `code run` 端到端尚未在 0.1.2 上复测。决策记录、MXC 实测与未覆盖项见 [MXC 接入与实现记录](MXC-INTEGRATION.md)。
+> **状态：** provider/runner 已实现；仓库版本 0.1.2 已通过 136 项自动化测试（单元、假 SDK 失败分类、真实 MXC 集成、DSH 形状控制通道、PTC 最小环境、三并发与直接终止清理）、此前隔离 DSH headless profile 端到端验证（离线 mock 模型）以及超时/取消/清理实验。0.1.2 在 0.1.1 的 PTC `LOCALAPPDATA` 修复之上，桥接 DSH 子进程控制通道（fd 7）；live `web` profile 已安装 0.1.2（由仓库 `dist/local-dsh-sandbox-mxc-0.1.2.tgz` 快照安装），但 live `code run` 端到端尚未在该 profile 上复测。决策记录、MXC 实测与未覆盖项见 [MXC 接入与实现记录](MXC-INTEGRATION.md)。
 
 ## 1. 目标与边界
 
@@ -161,7 +161,7 @@ DSH ── fd 7 (overlapped) ── runner.js proxy ── MXC pipes ── cont
 - **帧格式**（`src/control-frames.js`）：`MXC1` 魔数（4 字节）+ 类型（1 字节：1=control、2=stderr）+ 大端 payload 长度（4 字节）+ payload；单帧上限 16 MiB。解码器遇到非法魔数/类型/超长或 bridge 崩溃产生的原始 stderr 时进入 raw 透传模式，不再按协议解释。
 - **关闭顺序**：target 退出后，proxy 等待 MXC stdout/stderr 排空与解码器 flush，再关闭继承的 control socket；不等待 DSH 先关闭，因为 DSH 通过 runner 进程退出感知 worker-exit。bridge 的 target 是 MXC 工作负载的子进程，仍在 MXC Job 内；直接终止 runner 时 MXC Job 清理 bridge 与 target。
 - **失败分类**：marker 存在但 fd 7 缺失/无效时，在 MXC 启动前失败（`mxc-runner: ...` + 127，工作负载不启动）；bridge 在已启动的 MXC 工作负载内启动 target 失败时，走工作负载退出码 1，不带 `mxc-runner:` 前缀，避免被 DSH 误判为 `SANDBOX_UNAVAILABLE`。
-- **依赖**：DSH 必须以 overlapped 模式创建/继承 fd 7（当前 `0.3.0-rc.3` 已验证）；bridge 脚本必须能由容器内 Node 读取（插件目录位于 ambient 只读根下）；目标 argv 仍由 `buildWorkloadRequest` 校验 MXC 命令行长度（bridge 包装命令不包含 payload，通常短于外层 runner wrapper）。
+- **依赖**：DSH 必须以 overlapped 模式创建/继承 fd 7（验证于 `0.3.0-rc.3`；当前 `0.3.0-rc.5` 源码核对仍使用 `'overlapped'`）；bridge 脚本必须能由容器内 Node 读取（插件目录位于 ambient 只读根下）；目标 argv 仍由 `buildWorkloadRequest` 校验 MXC 命令行长度（bridge 包装命令不包含 payload，通常短于外层 runner wrapper）。
 
 ## 6. 进程生命周期与清理
 
@@ -209,8 +209,8 @@ DSH ── fd 7 (overlapped) ── runner.js proxy ── MXC pipes ── cont
 - **网络**：固定 allow-all；loopback 已验证，真实互联网未验证。
 - **UI 能力与告警**：host 必须报告全部 10 项 UI 能力为 true；probe/isolation/backend warnings 仅作可选能力诊断，不阻止启动。当前 MXC 的 warning 仅与 identity-less loopback proxy 查询失败有关；未来 SDK 若用 warnings 表达 tier 降级，需升级时重验。
 - **`describe()` 为 `undefined`**：headless JSON 不呈现 runner 身份或 `enforcement`；拒绝文本中的 `[sandbox: file access denied under <mode> mode]` 仍正常生成。
-- **控制通道依赖**：依赖 DSH 的 overlapped fd 7 与容器内可读的 bridge；非 overlapped 调用方可能出现写入延迟/`end()` 阻塞，不在支持范围。控制模式忽略 target stdin（PTC runtime 本身忽略 stdin），且额外经过 bridge 进程与 MXC pipes，存在少量启动/转发开销。真实 live PTC `code run` 在 0.1.2 上仍未复测（live profile 目前为 0.1.1）。
-- **DSH 版本范围**：声明 `>=0.3.0-rc.1`；provider/policy/provider-failure 测试在 rc.3 CLI peer 与 rc.4 仓库 devDependency peer 下均通过，rc.1/rc.2 未运行。真实 OS 控制台信号（Ctrl+C）未自动化，信号测试用 fake SDK 的 `process.emit` 模拟；DSH Job 超时/取消路径目前为手动/headless 实验，不由 `npm test` 自动化。
+- **控制通道依赖**：依赖 DSH 的 overlapped fd 7 与容器内可读的 bridge；非 overlapped 调用方可能出现写入延迟/`end()` 阻塞，不在支持范围。控制模式忽略 target stdin（PTC runtime 本身忽略 stdin），且额外经过 bridge 进程与 MXC pipes，存在少量启动/转发开销。真实 live PTC `code run` 在 0.1.2 上仍未复测（live profile 已安装 0.1.2，但该路径尚未验收）。
+- **DSH 版本范围**：声明 `>=0.3.0-rc.1`；完整 136 项在 rc.3 真机环境通过，`provider/policy/provider-failure` 在 rc.3 CLI peer 与 rc.4 仓库 devDependency peer 下均通过，当前 rc.5 已核对 fd 7 源码但完整真实 MXC 回归待补，rc.1/rc.2 未运行。真实 OS 控制台信号（Ctrl+C）未自动化，信号测试用 fake SDK 的 `process.emit` 模拟；DSH Job 超时/取消路径目前为手动/headless 实验，不由 `npm test` 自动化。
 - **单行错误细节限长 512 字符**：MXC 错误可能包含路径与原生诊断；保留 code/message，折叠空白并截断，不输出结构化 details。
 
 ## 9. 验证现状
@@ -227,12 +227,14 @@ DSH ── fd 7 (overlapped) ── runner.js proxy ── MXC pipes ── cont
 - 生命周期实验：见第 6 节；DSH Job + MXC Job、取消/强杀/逃逸/timeout；直接终止 runner 的清理已自动化。
 - 手动核对：pwsh 7 / Windows PowerShell 5.1 的 `-Command` 与 `-EncodedCommand` 输出差异；MXC 只读下的 pwsh 语言模式、命名管道与管道 stdio。详见 MXC 文档 4.7。
 
+测试注意：在 MXC 沙箱会话内运行 `npm test` 时，真实 MXC 集成用例会因嵌套 MXC 启动失败（`CreateProcessSecurityEnvironment failed (HRESULT = 0x800706D9)`）；完整 136 项需在 MXC 沙箱外的宿主终端运行。
+
 未覆盖/有限覆盖：
 
-- 真实模型 key 的 DSH 运行；修复后的 live `code run` 端到端（live profile 仍为 0.1.1，0.1.2 待安装复测；控制通道已由真实 MXC + 模拟 DSH fd 7 的自动化验证）；日常 Web/Desktop profile 启用与 UI 呈现；`describe()` 自定义身份。
+- 真实模型 key 的 DSH 运行；修复后的 live `code run` 端到端（live profile 已安装 0.1.2，但该路径仍待复测；控制通道已由真实 MXC + 模拟 DSH fd 7 的自动化验证）；日常 Web/Desktop profile 启用与 UI 呈现；`describe()` 自定义身份。
 - 真实互联网访问（仅 loopback）；超过 3 个并发或高负载压力；崩溃/启动窗口强杀；映射网络驱动器、`\\?\Volume{GUID}`、长路径、`\\?\` 扩展路径与 8.3 路径的完整矩阵（UNC 与解析到 UNC 的 symlink 已覆盖）。
 - 可写根内部创建指向外部的符号链接/junction 后的写入行为（重解析点逃逸）；已覆盖额外根自身为 junction 时 DSH 的拒绝。
-- MXC SDK / DSH 升级后的行为回归（升级时需重跑主机探测、T1/UI 能力校验、卷根级联读、容器 temp、Job 清理与全部测试）；`rc.1`/`rc.2` 未运行。
+- MXC SDK / DSH 升级后的行为回归（升级时需重跑主机探测、T1/UI 能力校验、卷根级联读、容器 temp、Job 清理与全部测试）；当前 rc.5 待补完整真机回归，`rc.1`/`rc.2` 未运行。
 - 真实 OS 控制台信号、DSH Job 超时/取消的自动化端到端；SDK 在原生进程创建后抛错的启动边界（仅记录假设）。
 - 覆盖率剩余：未覆盖行包括 `paths.js` realpath 后 stat 竞争、`runner-policy.js` 不可达 Buffer 解码 catch、`local-app-data.js` 的 `os.homedir()` 抛错分支、`runner.js` 控制通道启动失败时的 finally 清理分支，以及 `control-proxy.js` 的少量防御性 catch/超时分支；分支缺口主要在 `runner.js`（76.92%）、`control-proxy.js`（86.25%）、`errors.js`（94.12%）、`local-app-data.js`（93.94%）与 `control-frames.js`（96.97%）。
 - pwsh 语言模式、命名管道/管道 stdio 与 `-EncodedCommand` 相关行为目前是手动核对，尚未加入自动化测试。
