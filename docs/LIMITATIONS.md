@@ -18,6 +18,8 @@
 - **DSH 版本声明与验证范围**：`engines.dsh`/peer 声明 `>=0.3.0-rc.1`，但 `0.3.0-rc.1`/`0.3.0-rc.2` 未运行；完整测试在 `0.3.0-rc.3` 与当前 `0.3.0-rc.5` 上通过，`0.3.0-rc.4` 覆盖 `provider`/`policy`/`provider-failure` 的 peer 回退路径。版本矩阵与命令见 [TESTING.md](TESTING.md)，升级后重验清单见 [DEVELOPMENT.md](DEVELOPMENT.md)。
 - **SDK spawn 边界假设**：本插件假设 `spawnWithExtendedOptions` 拒绝代表工作负载未启动/已清除。若 SDK 在原生进程已创建后才抛错（例如 `MxcProcess` 构造失败），runner 无法获得句柄，仍会按启动失败分类，已运行工作负载的清理只能依赖 SDK 的异步释放；该边界未在真实主机观察到。
 - **控制通道的依赖与取舍**：依赖 DSH 以 `'overlapped'` 模式创建并继承 fd 7、插件安装目录在 MXC 只读根下且容器内可读、忽略 target stdin 与 bridge 的额外转发开销（完整说明见 [ARCHITECTURE.md](ARCHITECTURE.md) 6.5）；非 overlapped 的第三方调用方与需要 stdin 的调用方不在支持范围。真实 live PTC `code run` 的复测状态见第 3 节；自动化以真实 MXC + 模拟 DSH 形状 fd 7 覆盖控制通道，见 [TESTING.md](TESTING.md)。
+- **可写性探测在 T1 下报只读（JDK 与 MXC 的兼容性差异，已实测）**：T1 的 `readwritePaths` 授权只在容器层生效，插件按契约不写任何 NTFS ACE（`needsDaclAugmentation === false`）；工作负载运行在 AppContainer 令牌下，而 Windows 访问检查要求 DACL 中另有授予容器身份（package SID 或 capability SID）的 ACE 才放行。因此 workspace、额外可写根及其下新建的对象上，`Files.isWritable` 与 Win32 `AccessCheck` 一律判为不可写（`AccessCheck` 对读与执行同样拒绝，但 `Files.isReadable` 仍为真），真实写入却正常。实测（MXC `1.3.0`、JDK 25）：workspace、`.gradle`、`.m2` 上 `isWritable=false` 且 `Files.write` 成功；容器自己的 `AC`/`AC\Temp`（带 package SID 的完全控制 ACE 与 Low 标签）为 `true`；JDK zipfs 因此把 jar 判为只读，Loom 合并 Minecraft jar 时抛 `ReadOnlyFileSystemException`。Node 的 `fs.accessSync(W_OK)` 不受影响（实测为真），其他工具的探测行为未系统验证。
+- **上述可写性探测差异不修**：package SID 每轮容器都不同，capability SID 虽跨启动稳定（本机 5 次启动完全一致）但由 MXC 容器共享；让授权对 DACL 可见需要宿主侧写入 ACE，会削弱这些根的按调用策略（含 `read-only`），容器自身也改不了 DACL（`WRITE_DAC` 被拒、`SetNamedSecurityInfo` 静默丢弃）。判定为 JDK 与 MXC 的兼容性问题，不在插件修复范围；需要 JDK/Gradle 类工作负载时在沙箱外运行，或改用内置 `windows-acl`（它把授权写入 DACL，但忽略 `additionalWritableRoots`，见第 2 节）。
 
 ## 2. 与 DSH / 内置 Windows backend 的已知差异
 
@@ -29,6 +31,7 @@
 | temp | 每会话私有 temp 目录并通过 ACL 授权 | 每轮容器 profile 重写 `TEMP`/`TMP`/`LOCALAPPDATA`，跨调用不保留；只读下容器 temp 仍可写 |
 | `enforcement` | `windows-acl` 报告 `partial` | 固定报告 `partial`；具体缺口为容器 temp 与 `ALL_APPLICATION_PACKAGES` 隐式写 ACE |
 | 额外只读根 / deny / 网络配置 | DSH 策略不提供这些配置；内置 Windows backend 不限制网络 | 无插件 Config Schema：读取范围、额外只读根、deny、网络、内部 timeout 均固定；网络固定 allow-all |
+| 可写性探测（`AccessCheck`、`Files.isWritable`） | workspace 通过写 SID 的 ACE 与 Low 标签把授权落到 DACL 与标签层（该后端下的探测结果未实测） | 授权只在容器层：DACL 无容器身份 ACE，探测判为不可写而真实写入成功；已知影响 JDK zipfs（见第 1 节） |
 
 ## 3. 验证缺口
 
