@@ -33,3 +33,4 @@ Thumbs.db
 # Local test / coverage
 coverage/
 .cache/
+.npm-cache/

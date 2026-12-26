@@ -23,7 +23,8 @@
     "README.md"
   ],
   "scripts": {
-    "test": "node --test --test-concurrency=1 \"test/*.test.mjs\""
+    "test": "node --test --test-concurrency=1 \"test/*.test.mjs\"",
+    "pack:dist": "npm pack --pack-destination dist --cache .npm-cache"
   },
   "engines": {
     "node": "^24.22.3 || >=26.13.1",

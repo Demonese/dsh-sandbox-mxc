@@ -161,6 +161,14 @@ $env:DSH_INSTALL_DIR = 'D:\DevelopmentTool\nodejs\node_modules\@deepseek-ai\dsh'
 npm test
 ```
 
+### 发布打包
+
+```powershell
+npm run pack:dist
+```
+
+产物写入 `dist/local-dsh-sandbox-mxc-<version>.tgz`。脚本使用仓库内 `.npm-cache/`，不依赖全局 npm cache；`dist/` 与 `.npm-cache/` 均被 git 忽略。
+
 - 测试使用 Node 内置模块与 DSH peer：优先从 `DSH_INSTALL_DIR` 指向的已安装 DSH 解析；未设置或无法解析时回退到仓库 devDependencies（当前为 `dsh-sandbox@0.3.0-rc.4`），避免 provider/policy 测试静默跳过。MXC 集成测试在本机 BaseContainer 不可用时跳过（`test/support/mxc-host.mjs` 独立于被测代码，并要求所有 `processcontainer` 条目为 BaseContainer、具备 loopback 与全部 UI 限制能力）。`npm test` 以 `--test-concurrency=1` 运行，避免并发 MXC 容器互相干扰。
 - 注意：在 MXC 沙箱会话内（例如启用本插件的 live `web` profile）运行 `npm test` 时，真实 MXC 集成用例会尝试嵌套启动 MXC 并以 `CreateProcessSecurityEnvironment failed (HRESULT = 0x800706D9)` 失败；完整 136 项需在 MXC 沙箱外的宿主终端运行。
 - 当前工作树（MXC SDK `1.3.0` + DSH `0.3.0-rc.5`）在 MXC 沙箱外、独立 `DSH_HOME` 中运行 `npm test`：136 pass / 0 fail / 0 skip，约 55.9 秒；覆盖率模式同样 136 pass / 0 fail / 0 skip，约 53.4 秒，全文件 98.96% 行 / 96.03% 分支 / 98.95% 函数，与 1.2.0 基线一致。
