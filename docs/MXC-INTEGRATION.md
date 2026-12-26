@@ -1,10 +1,10 @@
 # MXC 接入与实现记录（MXC 1.2.0 实测 / 1.3.0 升级）
 
-> **状态：已实现并验证；仓库版本 0.1.2 在 0.1.1 的 PTC `code run` `LOCALAPPDATA` 修复之上，增加 DSH 子进程控制通道（fd 7）桥接；live `web` profile 已安装 0.1.2（由仓库 `dist/local-dsh-sandbox-mxc-0.1.2.tgz` 快照安装），但真实 `code run` 端到端仍待复测。** MXC SDK 依赖已升级到 `1.3.0`；本仓库的 provider 与 runner 已通过 136 项自动化测试（单元、假 SDK 失败分类、真实 MXC 集成、DSH 形状控制通道、PTC 最小环境、三并发与直接终止清理）、此前隔离 DSH headless profile 端到端验证（离线 mock Messages 服务）以及超时/取消/清理实验；上述 136 项在 MXC SDK `1.2.0` 基线与 `1.3.0` 升级后（MXC 沙箱外、独立 `DSH_HOME`，DSH `0.3.0-rc.5`，约 55.9 秒）均全绿，覆盖率模式 1.3.0 重跑 98.96% 行 / 96.03% 分支 / 98.95% 函数（与 1.2.0 基线一致）；MXC 沙箱会话内受限结果为 110 pass / 20 fail / 6 skip，失败均为嵌套 MXC 启动失败。本文记录设计决策、MXC 1.2.0 实测事实、1.3.0 升级评估、实际映射、验证证据与未覆盖项。实现结构见 [架构与实现](ARCHITECTURE.md)，使用说明见 [README](../README.md)。
+> **状态：已实现并验证；仓库版本 0.1.3 将 MXC SDK 升级到 `1.3.0`；0.1.2 在 0.1.1 的 PTC `code run` `LOCALAPPDATA` 修复之上，增加 DSH 子进程控制通道（fd 7）桥接；live `web` profile 仍为 0.1.2（由仓库 `dist/local-dsh-sandbox-mxc-0.1.2.tgz` 快照安装），0.1.3 发布包已生成、待手动安装，真实 `code run` 端到端仍待复测。** 本仓库的 provider 与 runner 已通过 136 项自动化测试（单元、假 SDK 失败分类、真实 MXC 集成、DSH 形状控制通道、PTC 最小环境、三并发与直接终止清理）、此前隔离 DSH headless profile 端到端验证（离线 mock Messages 服务）以及超时/取消/清理实验；上述 136 项在 MXC SDK `1.2.0` 基线与 `1.3.0` 升级后（MXC 沙箱外、独立 `DSH_HOME`，DSH `0.3.0-rc.5`，约 55.9 秒）均全绿，覆盖率模式 1.3.0 重跑 98.96% 行 / 96.03% 分支 / 98.95% 函数（与 1.2.0 基线一致）；MXC 沙箱会话内受限结果为 110 pass / 20 fail / 6 skip，失败均为嵌套 MXC 启动失败。本文记录设计决策、MXC 1.2.0 实测事实、1.3.0 升级评估、实际映射、验证证据与未覆盖项。实现结构见 [架构与实现](ARCHITECTURE.md)，使用说明见 [README](../README.md)。
 
 验证对象：`@microsoft/mxc-sdk@1.2.0`、本地 MXC checkout `D:\Project\sandbox\mxc`（tag `v1.2.0`，commit `d666552e`）、DSH `0.3.0-rc.3`、Windows 11 26H2 build `26300.10248`、Node `v26.15.0`。当前主机已安装 DSH `0.3.0-rc.5`；已核对其 `dsh-subprocess-local` 仍以 `'overlapped'` 创建 fd 7；MXC 1.3.0 + DSH 0.3.0-rc.5 完整 `npm test` 已在 MXC 沙箱外、独立 `DSH_HOME` 中通过（136 pass / 0 fail / 0 skip，约 55.9 秒）；覆盖率模式重跑同样 136 pass / 0 fail / 0 skip（约 53.4 秒，98.96% 行 / 96.03% 分支 / 98.95% 函数，与 1.2.0 基线一致）。除非特别说明，本文“实测”均指在本机真实运行 MXC/DSH 的结果；本轮 DSH 端到端使用离线 mock 模型，未使用真实模型 key。
 
-升级记录：当前依赖 `@microsoft/mxc-sdk@1.3.0`，对照本地 checkout `D:\Project\sandbox\mxc`（tag `v1.3.0`，commit `6ed7dd96`）；typed V1 API、T1 探测字段与 V1 wire 无破坏性变化，本插件调用点无需改动；变更影响与验证状态见 8.4；完整 136 项（含覆盖率模式）已在 MXC 沙箱外、独立 `DSH_HOME` 中通过。
+升级记录：当前依赖 `@microsoft/mxc-sdk@1.3.0`，对照本地 checkout `D:\Project\sandbox\mxc`（tag `v1.3.0`，commit `6ed7dd96`）；typed V1 API、T1 探测字段与 V1 wire 无破坏性变化，本插件调用点无需改动；变更影响与验证状态见 8.4；完整 136 项（含覆盖率模式）已在 MXC 沙箱外、独立 `DSH_HOME` 中通过；0.1.3 发布包已生成（`dist/local-dsh-sandbox-mxc-0.1.3.tgz`），待手动安装。
 
 ## 1. 范围与结论摘要
 

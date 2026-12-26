@@ -2,7 +2,7 @@
 
 用 Microsoft Execution Containers（MXC）**BaseContainer（T1）**实现替换 DeepSeek Harness（DSH）在 Windows 上的内置沙箱提供方（`windows-acl`）。本仓库包含可用的 provider 与 runner：受限命令通过 MXC ProcessContainer 启动，不满足 T1 条件时一律 fail closed，不回退到未受限执行或其他 backend。
 
-> **状态：已实现；仓库版本 0.1.2 包含 PTC `code run` 的两项修复：0.1.1 补齐 `LOCALAPPDATA`，0.1.2 桥接 DSH 子进程控制通道（fd 7）。** 当前工作树依赖 `@microsoft/mxc-sdk@1.3.0`；已在 MXC 沙箱外、独立 `DSH_HOME` 中通过完整 `npm test`（DSH `0.3.0-rc.5`，136 pass / 0 fail / 0 skip，约 55.9 秒）与覆盖率模式（136 pass / 0 fail / 0 skip，约 53.4 秒；全文件 98.96% 行 / 96.03% 分支 / 98.95% 函数，与 1.2.0 基线一致）。live `web` profile 已安装 0.1.2（由 `dist/local-dsh-sandbox-mxc-0.1.2.tgz` 快照安装），但 live PTC `code run` 端到端仍待复测。真实模型路径需要 `DEEPSEEK_API_KEY`，未实测；真实互联网、映射网络驱动器、可写根内部重解析点指向外部的逃逸、DSH Job 超时自动化仍存在验证缺口，详见本文“已知限制”与 [MXC 接入与实现记录](docs/MXC-INTEGRATION.md)。
+> **状态：已实现；仓库版本 0.1.3 将 MXC SDK 升级到 1.3.0（0.1.2 包含 PTC `code run` 的两项修复：0.1.1 补齐 `LOCALAPPDATA`，0.1.2 桥接 DSH 子进程控制通道（fd 7））。** 0.1.3 发布包已生成（`dist/local-dsh-sandbox-mxc-0.1.3.tgz`），待手动安装。当前工作树依赖 `@microsoft/mxc-sdk@1.3.0`；已在 MXC 沙箱外、独立 `DSH_HOME` 中通过完整 `npm test`（DSH `0.3.0-rc.5`，136 pass / 0 fail / 0 skip，约 55.9 秒）与覆盖率模式（136 pass / 0 fail / 0 skip，约 53.4 秒；全文件 98.96% 行 / 96.03% 分支 / 98.95% 函数，与 1.2.0 基线一致）。live `web` profile 仍为 0.1.2（由 `dist/local-dsh-sandbox-mxc-0.1.2.tgz` 快照安装），live PTC `code run` 端到端仍待复测；待手动安装 0.1.3 后更新 live profile。真实模型路径需要 `DEEPSEEK_API_KEY`，未实测；真实互联网、映射网络驱动器、可写根内部重解析点指向外部的逃逸、DSH Job 超时自动化仍存在验证缺口，详见本文“已知限制”与 [MXC 接入与实现记录](docs/MXC-INTEGRATION.md)。
 
 ## 功能范围
 
@@ -238,7 +238,8 @@ npm run pack:dist
 - [ ] MXC 专属 Config Schema（读取范围、额外只读根、网络、deny 列表、内部 timeout 等）；当前为固定决策实现。
 - [ ] 真实模型 key、真实互联网、映射网络驱动器/`\\?\Volume{GUID}`/长路径、崩溃/启动窗口、可写根内重解析点逃逸与 DSH Job 超时自动化的完整矩阵。
 - [ ] DSH 上游提供 MXC runner 身份后再决定 `describe()` 返回值。
-- [ ] 复测 live `web` profile（已安装 0.1.2）上的真实 PTC `code run` 端到端。
+- [x] 将插件版本升至 `0.1.3` 并生成 `dist/local-dsh-sandbox-mxc-0.1.3.tgz`。
+- [ ] 手动安装 `dist/local-dsh-sandbox-mxc-0.1.3.tgz` 到 live `web` profile，复测真实 PTC `code run` 端到端并更新 live profile 版本记录。
 - [x] 在 MXC 沙箱外、独立 `DSH_HOME` 中完成 DSH `0.3.0-rc.5` + MXC SDK `1.3.0` 的完整 136 项 `npm test` 与覆盖率模式（两者均 136 pass / 0 fail / 0 skip；覆盖率 98.96% 行 / 96.03% 分支 / 98.95% 函数）。
 
 ## 参考

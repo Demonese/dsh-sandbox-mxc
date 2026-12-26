@@ -1,6 +1,6 @@
 # 架构与实现
 
-> **状态：** provider/runner 已实现；仓库版本 0.1.2 在 MXC SDK 1.2.0 下通过 136 项自动化测试（单元、假 SDK 失败分类、真实 MXC 集成、DSH 形状控制通道、PTC 最小环境、三并发与直接终止清理）、此前隔离 DSH headless profile 端到端验证（离线 mock 模型）以及超时/取消/清理实验。当前工作树依赖已升级到 `@microsoft/mxc-sdk@1.3.0`，并在 MXC 沙箱外、独立 `DSH_HOME` 中通过同一完整 136 项（DSH `0.3.0-rc.5`，136 pass / 0 fail / 0 skip，约 55.9 秒）与覆盖率模式（136 pass / 0 fail / 0 skip，约 53.4 秒；98.96% 行 / 96.03% 分支 / 98.95% 函数，与 1.2.0 基线一致）；typed V1 接口与 T1 探测字段核对无破坏性变化。0.1.2 在 0.1.1 的 PTC `LOCALAPPDATA` 修复之上，桥接 DSH 子进程控制通道（fd 7）；live `web` profile 已安装 0.1.2（由仓库 `dist/local-dsh-sandbox-mxc-0.1.2.tgz` 快照安装），但 live `code run` 端到端尚未在该 profile 上复测。决策记录、MXC 实测与未覆盖项见 [MXC 接入与实现记录](MXC-INTEGRATION.md)。
+> **状态：** provider/runner 已实现；仓库版本 0.1.3 将 MXC SDK 升级到 1.3.0；0.1.2 在 MXC SDK 1.2.0 下通过 136 项自动化测试（单元、假 SDK 失败分类、真实 MXC 集成、DSH 形状控制通道、PTC 最小环境、三并发与直接终止清理）、此前隔离 DSH headless profile 端到端验证（离线 mock 模型）以及超时/取消/清理实验。当前 0.1.3 工作树（`@microsoft/mxc-sdk@1.3.0`）已在 MXC 沙箱外、独立 `DSH_HOME` 中通过同一完整 136 项（DSH `0.3.0-rc.5`，136 pass / 0 fail / 0 skip，约 55.9 秒）与覆盖率模式（136 pass / 0 fail / 0 skip，约 53.4 秒；98.96% 行 / 96.03% 分支 / 98.95% 函数，与 1.2.0 基线一致）；typed V1 接口与 T1 探测字段核对无破坏性变化。0.1.2 在 0.1.1 的 PTC `LOCALAPPDATA` 修复之上，桥接 DSH 子进程控制通道（fd 7）；live `web` profile 仍为 0.1.2（由仓库 `dist/local-dsh-sandbox-mxc-0.1.2.tgz` 快照安装）；0.1.3 发布包已生成、待手动安装，live `code run` 端到端尚未在该 profile 上复测。决策记录、MXC 实测与未覆盖项见 [MXC 接入与实现记录](MXC-INTEGRATION.md)。
 
 ## 1. 目标与边界
 
