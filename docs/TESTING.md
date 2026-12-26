@@ -43,6 +43,8 @@ node runner.js --policy <base64url-json> -- <argv...>
 
 host 检测位于 `test/support/mxc-host.mjs`。它不导入被测的 `src/t1.js`，独立维护一份 10 项 UI 能力名称，避免校验逻辑出错时集成测试被误跳过。需要 DSH peer 的 `policy` / `provider` / `provider-failure` 用例在 peer 不可用或非 Windows 时同样显式跳过；`runner.test.mjs` 的 PowerShell 用例在找不到 `pwsh.exe` 时额外跳过。
 
+`test/ptc-worker.test.mjs` 另在 DSH 安装无法解析（未设置 `DSH_INSTALL_DIR` 且无法解析 `@deepseek-ai/dsh`），或安装内找不到 `dsh-ptc-runtime-node` 的 `lib/process.js` 时显式跳过；其中直连基线不需要 MXC。
+
 注意：在 MXC 沙箱会话内运行不是跳过条件；真实 MXC 集成测试会尝试嵌套启动 MXC 并失败，见第 3 节。
 
 ## 2. 自动化测试覆盖
@@ -84,6 +86,17 @@ host 检测位于 `test/support/mxc-host.mjs`。它不导入被测的 `src/t1.js
 - 单元测试：`subprocess-control`（marker 检测、bridge 脚本解析、默认 Node/bridge argv、非法输入拒绝）；`control-frames`（`MXC1` 魔数/类型/大端长度编码，跨 chunk 拆分与单 chunk 多帧，空 payload 与零长度帧，截断/非法帧 raw fallback，不支持类型与超长编码拒绝）；`control-proxy`（原始 stdout、帧化 stderr/控制与 DSH 输入转发后关闭控制 socket，缺少 bridge stdio 管道拒绝，wait 失败后释放控制 socket，双向背压与 drain，退出时强制 resume 防死锁，writer 错误停止工作负载，意外 pipe 失败，输出写入器抛错不逃逸）。
 - 真实 MXC 集成（DSH 形状 overlapped fd 7）：target 先发控制帧、双向 ping/pong、96 KiB 双向大控制消息（sha256 校验）、128 KiB stdout 与 96 KiB stderr 无损转发、退出码 7/0 透传、PTC 最小环境 + Host `LOCALAPPDATA` hint、target 启动失败归为工作负载失败（不带 `mxc-runner:` 前缀）、缺少 fd 7 时在 MXC 启动前 fail closed、直接终止 runner 后 target 心跳停止且容器 temp/profile 清理。控制模式的 fake SDK 路径列在“假 SDK 失败分类”。
 
+### 真实 DSH PTC worker（中间层）
+
+`test/ptc-worker.test.mjs` 用本机 DSH 安装内的真实 PTC worker（`dsh-ptc-runtime-node` 的 `lib/process.js`）作为控制模式 target，宿主侧协议由 `test/support/ptc-worker-host.mjs` 实现（换行分隔 JSON 的 birpc、`ready` 协议版本 6、扁平 wire 值编解码）。它不启动 DSH 宿主进程，也不需要模型 key。
+
+- 直连基线（不需要 MXC）：按 DSH 宿主给 `code run` worker 的启动环境（只保留 `PATH`/`PATHEXT`/`SystemRoot`/`WINDIR`/`TEMP`/`TMP`）与 argv 形状（heap flag、`--experimental-vm-modules`、worker 路径、消息上限）直接启动 worker，用于区分宿主夹具问题与插件问题。
+- 真实 MXC 中间层（需要真实 MXC）：同一 worker 经 runner → 容器内 bridge → runner 侧 proxy 运行，policy 为 `workspace-write` 加 Host `LOCALAPPDATA` hint。
+- 两者共同断言：worker 宣告 `ready`；`run` 完成值（cwd、Node 版本）；程序日志以 `log` 事件到达；绑定调用 `invoke` 往返；宿主 → worker 与 worker → 宿主各 1 MiB 消息（sha256 校验）；程序内 `import('node:fs')` 读写工作目录并读取工作目录外的 ambient 文件；关闭控制通道后退出码 0，runner stdout 为空。
+- 中间层额外断言：工作目录外的写入被容器拒绝且宿主侧看不到该文件（直连时写入成功）；runner stderr 不含 `mxc-runner:` / `mxc-control-bridge:` / `mxc-control-proxy:` 诊断；控制 socket 无错误。
+- 不覆盖：DSH 宿主侧 PTC runtime 的启动链（真实 `ctx.sandbox.confine()` 与 `ctx.subprocess.spawn()`、DSH 私有 runner 的 Job 与 fd 7 句柄继承、DSH 侧超时/取消、打包版 embedded 启动）；这些仍属第 7 节的真实 `code run` 端到端。
+- 真实 worker 在程序运行前把自身 `process.env` 替换为空对象，因此容器对 `TEMP`/`TMP`/`LOCALAPPDATA` 的重写无法从 worker 内观察；该重写由 `runner.test.mjs` 与 `runner-control.test.mjs` 的假 target 用例覆盖。
+
 ### runner 真实 MXC 集成
 
 - 启动前失败（空 CLI、非法 payload、read-only 携带写根、卷根写授权、UNC workspace、空 `LOCALAPPDATA`）输出单行 `mxc-runner: ...` + 127，且工作负载不启动；缺失可执行文件也归为启动失败（退出 127，stderr 单行；实测文案见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) §2.5）。
@@ -102,8 +115,11 @@ host 检测位于 `test/support/mxc-host.mjs`。它不导入被测的 `src/t1.js
 | `npm test`（1.3.0，2026-12-26） | MXC SDK `1.3.0`，DSH `0.3.0-rc.5`，MXC 沙箱外、独立 `DSH_HOME` | 136 pass / 0 fail / 0 skip | 约 55.9 秒 |
 | 覆盖率模式（1.3.0，2026-12-26） | 同上 | 136 pass / 0 fail / 0 skip；98.96% 行 / 96.03% 分支 / 98.95% 函数（与 1.2.0 基线一致） | 约 53.4 秒 |
 | `npm test`（MXC 沙箱会话内，2026-12-26） | MXC SDK `1.3.0`，DSH `0.3.0-rc.5`，启用本插件的 MXC 沙箱会话 | 110 pass / 20 fail / 6 skip；20 项失败均为嵌套 MXC 启动失败 | — |
+| `npm test`（加入 PTC 中间层用例后，2026-12-26） | MXC SDK `1.3.0`，DSH `0.3.0-rc.5`，Node `v26.15.0`，MXC 沙箱外（宿主 shell，full access） | 138 pass / 0 fail / 0 skip | 约 83.1 秒 |
 
 完整 `npm test` 与覆盖率模式（MXC SDK `1.3.0` + DSH `0.3.0-rc.5`）于 2026-12-26 在 MXC 沙箱外、独立 `DSH_HOME` 中完成；MXC SDK `1.2.0` 基线同样通过完整 136 项。覆盖率明细见第 4 节。
+
+`test/ptc-worker.test.mjs` 加入后的完整 `npm test` 于 2026-12-26 在 MXC 沙箱外通过 138 项（见上表）：直连基线与真实 MXC 中间层用例均通过；覆盖率模式未重跑。在 MXC 沙箱会话内单独运行该文件时，真实 MXC 中间层用例与下述嵌套 MXC 启动失败一致，直连基线仍通过。
 
 测试注意：在 MXC 沙箱会话内运行 `npm test` 时，真实 MXC 集成用例会尝试嵌套启动 MXC，并以 `CreateProcessSecurityEnvironment failed (HRESULT = 0x800706D9)` 失败。2026-12-26 的会话内结果为 110 pass / 20 fail / 6 skip；20 项失败与升级前一致，均为上述嵌套 MXC 启动失败，非 MXC 用例（含 manifest/T1/假 SDK/失败分类）通过。这不是产品回归；完整测试需在 MXC 沙箱外的宿主终端运行。
 
@@ -174,6 +190,7 @@ host 检测位于 `test/support/mxc-host.mjs`。它不导入被测的 `src/t1.js
 - 真实 OS 控制台信号（如 Ctrl+C）：runner 的信号处理只用 fake SDK 的进程内信号模拟；真实控制台信号未自动化。DSH 正常终止依赖 Job，不依赖 JS 信号处理器。
 - DSH Job 超时/取消的自动化端到端：不在 `npm test` 中；目前由手动/headless 实验与直接终止 runner 的自动清理覆盖。
 - 真实 DSH PTC `code run` 端到端：尚未验收；自动化使用真实 MXC + 模拟 DSH 形状的 fd 7，不能替代真实 DSH PTC runtime 的端到端验收。
+- 真实 DSH PTC `code run` 端到端：尚未验收；自动化使用真实 MXC + 模拟 DSH 形状的 fd 7，以及真实 PTC worker + 测试侧宿主协议的中间层用例（第 2 节），两者都不经过 DSH 宿主侧 PTC runtime，不能替代端到端验收。
 - 隔离 headless 离线 mock 端到端：前述一次性本地脚本，未纳入仓库与 `npm test`（修复后未重跑，见第 5 节）。
 - 其余验证缺口见 [LIMITATIONS.md](LIMITATIONS.md) 第 3 节。
 

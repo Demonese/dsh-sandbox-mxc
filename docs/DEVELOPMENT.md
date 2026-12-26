@@ -100,7 +100,7 @@ npm run pack:dist
 
 仍待完成：
 
-- [ ] 真实 DSH PTC `code run` 端到端验收（尚未验收，见 [测试与验证](TESTING.md) 第 7 节）。
+- [ ] 真实 DSH PTC `code run` 端到端验收（尚未验收，见 [测试与验证](TESTING.md) 第 7 节；真实 PTC worker 的中间层自动化见第 2 节）。
 - [ ] MXC 专属 Config Schema（读取范围、额外只读根、网络、deny 列表、内部 timeout 等）；当前为固定决策实现，见 [设计决策](DECISIONS.md) D6。
 - [ ] 补齐 [已知限制](LIMITATIONS.md) 第 3 节所列验证缺口的完整矩阵（真实模型 key、真实互联网、路径矩阵、崩溃/启动窗口、重解析点逃逸、DSH Job 超时自动化）。
 - [ ] DSH 上游提供 MXC runner 身份后再评估 `describe()` 的返回值。
@@ -116,7 +116,7 @@ npm run pack:dist
 3. UI 默认行为与 `disable: false`；`node`/`pwsh`/`.NET` 启动。
 4. PSEC `TEMP`/`TMP`/`LOCALAPPDATA` 重定向、正常退出与直接终止后的清理、三并发 profile 隔离；PTC `code run` 最小环境与 provider 每次 `confine()` 的 Host `LOCALAPPDATA` hint。
 5. `spawnWithExtendedOptions({stdio:'inherit'})`、退出码（含负值/大 32 位值）、wait 结果形状、dispose/Job 清理；`spawn` 拒绝语义。
-6. DSH 控制通道合同：`DSH_SUBPROCESS_CONTROL`/fd 7 的创建模式（当前 `'overlapped'`）、marker 与 PTC worker 的启动环境、`openInheritedControlChannel` 的 fd 编号、`code run` 的 stdin ignore 假设；若 DSH 改变控制管道实现，需同步调整 bridge/proxy 并重跑真实 PTC 端到端。
+6. DSH 控制通道合同：`DSH_SUBPROCESS_CONTROL`/fd 7 的创建模式（当前 `'overlapped'`）、marker 与 PTC worker 的启动环境、`openInheritedControlChannel` 的 fd 编号、`code run` 的 stdin ignore 假设；若 DSH 改变控制管道实现，需同步调整 bridge/proxy 并重跑真实 PTC 端到端。`test/ptc-worker.test.mjs` 断言 `ready` 协议版本 6，并在 wire 形状或消息格式变化时失败，可作为合同变化的早期信号。
 7. DSH runner failure/denial 分类与 `describe()`/headless JSON 呈现。
 8. 全部单元/假 SDK/集成测试与隔离 headless 端到端（含 `--add-dir`、Host hint/用户目录兜底与空值、TEMP/TMP 不参与推导、硬超时、并发与直接终止清理）；复核 wrapper 命令行完整长度校验与并发冷启动合并（single-flight）host 校验。
 9. pwsh 语言模式、命名管道/管道 stdio 与 DSH `pwsh` 提示文本是否仍然不一致；若引入 `-EncodedCommand`，重验 CLIXML/`-OutputFormat Text`、5.1 回退与长度上限。
