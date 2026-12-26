@@ -170,7 +170,7 @@ host 检测位于 `test/support/mxc-host.mjs`。它不导入被测的 `src/t1.js
 
 以下项目目前为手动核对或不在 `npm test` 中：
 
-- pwsh 行为：`-EncodedCommand`/`-OutputFormat Text`/CLIXML/长度上限评估与只读 `FullLanguage`、命名管道语义；实测见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) §3.7，与 DSH 提示的差异见 [LIMITATIONS.md](LIMITATIONS.md)。
+- pwsh 行为：`pwsh 7` / Windows PowerShell 5.1 的 `-EncodedCommand` 与 `-OutputFormat Text`、CLIXML、错误/进度 stderr、长度上限；以及 MXC 只读下 `LanguageMode` 为 `FullLanguage`、命名管道服务器与管道 stdio 可用；实测见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) §3.7，与 DSH 提示的差异见 [LIMITATIONS.md](LIMITATIONS.md)。
 - 真实 OS 控制台信号（如 Ctrl+C）：runner 的信号处理只用 fake SDK 的进程内信号模拟；真实控制台信号未自动化。DSH 正常终止依赖 Job，不依赖 JS 信号处理器。
 - DSH Job 超时/取消的自动化端到端：不在 `npm test` 中；目前由手动/headless 实验与直接终止 runner 的自动清理覆盖。
 - 真实 DSH PTC `code run` 端到端：尚未验收；自动化使用真实 MXC + 模拟 DSH 形状的 fd 7，不能替代真实 DSH PTC runtime 的端到端验收。

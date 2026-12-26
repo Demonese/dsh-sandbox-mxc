@@ -111,7 +111,7 @@ npm run pack:dist
 
 升级 DSH 或 `@microsoft/mxc-sdk` 时逐项重验：
 
-1. T1 判定字段与 warnings 语义的完整清单见 [MXC 接入与实测记录](MXC-INTEGRATION.md) §2.2/§2.3。
+1. `getPlatformSupport`/`getAvailableBackends`/`probe` 的 T1 判定字段（tier、`needsDaclAugmentation`、`baseContainerApiPresent`、`ingressHostLoopbackAllow`、全部 `processcontainer` 条目、10 项 `uiCapabilities`）与 warnings 语义；完整规则见 [MXC 接入与实测记录](MXC-INTEGRATION.md) §2.2/§2.3，warnings 的三类字段见 [已知限制](LIMITATIONS.md) 第 1 节。
 2. `readonlyPaths` 卷根级联读、`readwritePaths` 卷根不级联、写根物理路径约束、UNC/设备路径/扩展路径识别。
 3. UI 默认行为与 `disable: false`；`node`/`pwsh`/`.NET` 启动。
 4. PSEC `TEMP`/`TMP`/`LOCALAPPDATA` 重定向、正常退出与直接终止后的清理、三并发 profile 隔离；PTC `code run` 最小环境与 provider 每次 `confine()` 的 Host `LOCALAPPDATA` hint。

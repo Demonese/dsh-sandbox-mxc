@@ -136,7 +136,7 @@ provider 将映射结果编码为**单个 argv 参数**的 base64url（无填充
 - **大小与编码**：JSON 上限 16384 字节；编码参数长度设上限（约 21.9k 字符）。单个 payload 的编码可能占据 wrapper 32766 字符预算的主要部分，因此实际可用的调用方 argv 明显小于 32766（完整 wrapper 校验见 3.1）。
 - **路径**：所有路径必须是绝对 Windows 路径、无 NUL、非设备命名空间、非 UNC；数组去重；未知字段在规范化时丢弃。
 - **模式不变量**：`read-only` 不得携带 `readwritePaths`；`workspace-write` 至少有一个写根且必须包含 `workspaceRoot`；写根不得为卷根。
-- **`hostLocalAppData`**：可选，必须是绝对本地非卷根路径；取值与使用规则（provider 每次 `confine()` 读取 Host `LOCALAPPDATA`、调用方显式值优先、`TEMP` / `TMP` 不作为来源、显式空/纯空白仍是启动前错误）见 4.1“环境”一行。该字段使 PTC `code run` 清理环境后仍能拿到真实 Host LocalAppData。
+- **`hostLocalAppData`**：可选，必须是绝对本地非卷根路径；provider 每次 `confine()` 读取 Host `LOCALAPPDATA`，仅当它是存在的本地非卷根目录时附加（见 3.1）；runner 的取值顺序与兜底见 4.1“环境”一行（调用方显式值优先、`TEMP` / `TMP` 不作为来源、显式空/纯空白仍是启动前错误），Host hint 与用户目录兜底都不可用时按缺失拒绝（见 5.3）。该字段使 PTC `code run` 清理环境后仍能拿到真实 Host LocalAppData。
 - **严格 CLI**：只接受 `node runner.js --policy <payload> -- <argv...>`；`--policy`、payload、`--` 的位置错误、argv 为空或含非字符串 token 都在启动前拒绝；分隔符 `--` 之后的调用方 argv 原样保留，包括本身看起来像 `--policy` 或 `--` 的 token。
 
 ## 5. Runner 执行流程
@@ -180,7 +180,7 @@ runner 在启动前独立重做以下检查，不假设 provider 的结果在启
 
 - **路径**：workspace、写根与 cwd 拒绝 UNC；写根必须存在、为目录、非卷根且物理路径一致；原始 cwd 必须为绝对现存物理目录。
 - **payload**：重新校验 schema、模式不变量与所有路径（见 4.3）。
-- **环境（`buildChildEnvironment`）**：复制 runner 环境并丢弃 `undefined`；拒绝非字符串值、空 key 以及 key/value 中的 NUL；保留原键名（例如 `SystemRoot`）。`SystemRoot` 与 `LOCALAPPDATA` 按大小写不敏感检查存在和非空/非纯空白。`LOCALAPPDATA` 缺失时的取值顺序与兜底见 4.1“环境”一行；两者都不可用时报 `environment is missing required MXC variable LOCALAPPDATA`，存在但为空/纯空白（例如 `LOCALAPPDATA=''` 或 `'   '`）时报 `environment variable ... must not be empty`。
+- **环境（`buildChildEnvironment`）**：复制 runner 环境并丢弃 `undefined`；拒绝非字符串值、空 key 以及 key/value 中的 NUL；保留原键名（例如 `SystemRoot`）。`SystemRoot` 与 `LOCALAPPDATA` 按大小写不敏感检查存在和非空/非纯空白。`LOCALAPPDATA` 缺失时的取值顺序与兜底见 4.1“环境”一行；Host hint 与用户目录兜底都不可用时报 `environment is missing required MXC variable LOCALAPPDATA`，存在但为空/纯空白（例如 `LOCALAPPDATA=''` 或 `'   '`）时报 `environment variable ... must not be empty`。
 
 因此 PTC `code run` 的最小环境（只保留 `PATH` / `PATHEXT` / `SYSTEMROOT` / `WINDIR` / `TEMP` / `TMP`）在 provider 提供 Host hint 时可以启动真实工作负载；容器内 PSEC 仍会把 `TEMP` / `TMP` / `LOCALAPPDATA` 重写为每轮容器 profile。
 

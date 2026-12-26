@@ -21,7 +21,7 @@
 - SDK 1.2.0 没有 AppContainer/BFS 或 host-DACL fallback 路径；本插件仍显式校验 tier 与 `needsDaclAugmentation`，防止未来版本或主机差异造成静默降级。
 - 必须显式传 `containment: { type: 'processcontainer' }`；不要使用抽象 `process` 或 `wslc`/`isolation_session`/`hyperlight`/`microvm`/`windows_sandbox`。
 
-**1.3.0 核对结果：** 对照本地 checkout `v1.3.0` 的 typed V1 接口、T1 探测字段与 ProcessContainer 文档，未发现破坏性变化；本插件调用点无需改动。1.3.0 工作树已在 MXC 沙箱外通过完整测试（结果见 [TESTING.md](TESTING.md)）；主机检测要求不变（§2.2/§2.3）。1.2.0 实测的 `readonlyPaths` 卷根级联读语义在 1.3.0 升级后尚未单独复核（见 §3.2）。
+**1.3.0 核对结果：** 对照本地 checkout `v1.3.0` 的 typed V1 接口、T1 探测字段与 ProcessContainer 文档，未发现破坏性变化；本插件调用点无需改动。1.3.0 工作树已在 MXC 沙箱外通过完整测试（结果见 [TESTING.md](TESTING.md)）；主机检测要求不变（产品侧见 §2.2/§2.3；集成测试侧的主机检测见 [TESTING.md](TESTING.md) 第 1 节“MXC 集成测试的跳过条件”）。1.2.0 实测的 `readonlyPaths` 卷根级联读语义在 1.3.0 升级后尚未单独复核（见 §3.2）。
 
 ### 2.2 Provider 侧校验
 
@@ -180,7 +180,7 @@ runner（`src/runner-request.js`）对每次调用构造如下固定字段：
 - `command` 由 `src/win32-command.js` 按 MS C runtime/`CommandLineToArgvW` 规则从 argv 构造；不隐式包 `cmd.exe /c`；覆盖空格、引号、尾随反斜杠、空参数、制表符/换行与 Unicode。Windows 总命令行长度上限为 32766 字符。
 - provider 校验调用方 argv 的合法性，并校验**完整 wrapper 命令行**（node + runner.js + `--policy <base64url>` + caller argv），因此实际 caller 预算小于 32766；超限在 host 校验与 DSH spawn 之前拒绝，不会等到 `ENAMETOOLONG`。
 - payload 为单参数 base64url JSON，最大 JSON 16384 字节，编码长度也设上限；仅 base64url 编码就可能约 21.9k 字符，是可用 caller 预算的主要开销来源；可选的 `hostLocalAppData` 会占用少量额外预算（wrapper 长度测试按包含该字段的实际 payload 构造）。路径去重、未知字段丢弃等 schema 规则见 [ARCHITECTURE.md](ARCHITECTURE.md) 的“runner payload schema v1”。
-- 环境规则：`environment` 完整转发 runner 环境，`inheritDefaultEnvironment: false`；过滤与必填规则（`SystemRoot`/`LOCALAPPDATA` 校验、兜底顺序、空值拒绝、PSEC 覆盖 `TEMP`/`TMP`/`LOCALAPPDATA`）见 [ARCHITECTURE.md](ARCHITECTURE.md) 4.1“环境”一行与 §3.3。
+- 环境规则：`environment` 完整转发 runner 环境，`inheritDefaultEnvironment: false`；过滤规则（丢弃 `undefined`、拒绝非字符串值、空 key 与 NUL、保留原键名）见 [ARCHITECTURE.md](ARCHITECTURE.md) 5.3，必填与兜底规则（`SystemRoot`/`LOCALAPPDATA` 校验、兜底顺序、空值拒绝、PSEC 覆盖 `TEMP`/`TMP`/`LOCALAPPDATA`）见同文 4.1“环境”一行；本文 §3.3 记录 PSEC 重写与键名实测。
 - `hostLocalAppData` 不进入 MXC `ContainerRequest`；它是 provider → runner 策略 payload 的可选字段（payload 形如 `{ version, mode, workspaceRoot, readwritePaths, readonlyPaths, hostLocalAppData? }`），取值与使用规则见 [ARCHITECTURE.md](ARCHITECTURE.md) 4.1/4.3。
 
 ### 4.3 请求示例
