@@ -7,31 +7,32 @@
  * The runner validates the payload, builds a BaseContainer ContainerRequest,
  * probes the concrete request for T1 facts (BaseContainer tier, no DACL
  * augmentation, BaseContainer API and host-loopback support), launches the
- * workload through `@microsoft/mxc-sdk` with inherited stdio, and exits with
- * the workload's exit code. When DSH requests its subprocess control pipe
+ * workload through the bundled `wxc-exec.exe` with inherited stdio, and exits
+ * with the workload's exit code. When DSH requests its subprocess control pipe
  * (`DSH_SUBPROCESS_CONTROL=pipe`, used by PTC `code run`), the runner wraps the
  * caller in `src/control-bridge.js` inside MXC and proxies the inherited fd 7
- * to the bridge over MXC stdio pipes. The provider owns the expensive
- * host/backend discovery; probing the request here is fast and reflects the
- * actual launch. Any failure before `spawnWithExtendedOptions` returns uses the
- * runner-failure contract in `src/contract.js` (`mxc-runner: ` prefix, exit
- * 127). Failures after it returns never emit that prefix, so DSH does not
- * misclassify a workload as a startup failure. Treating a rejected spawn as a
- * pre-start failure assumes the SDK has not left a running workload.
+ * to the bridge over MXC stdio pipes. The provider owns the host probe; the
+ * runner probes the exact launch config again so launch-time changes fail
+ * closed. Any failure before Node has spawned wxc-exec uses the runner-failure
+ * contract in `src/contract.js` (`mxc-runner: ` prefix, exit 127). Failures
+ * after that point never emit that prefix, so DSH does not misclassify a
+ * workload as a startup failure.
  */
 import { RUNNER_FAILURE_EXIT, RUNNER_FAILURE_PREFIX } from './src/contract.js'
 import { runBridgedWorkload } from './src/control-proxy.js'
 import { errorDetail } from './src/errors.js'
 import { buildWorkloadRequest } from './src/runner-request.js'
 import { parseRunnerArguments } from './src/runner-cli.js'
+import { buildWxcConfig } from './src/wxc-config.js'
+import { spawnWxc } from './src/wxc-exec.js'
 import { decodeRunnerPolicy } from './src/runner-policy.js'
 import {
   isSubprocessControlRequested,
   openSubprocessControlChannel,
 } from './src/subprocess-control.js'
-import { loadMxcSdk, probeBaseContainerRequest } from './src/t1.js'
+import { probeBaseContainerRequest } from './src/t1.js'
 
-/** Set only after `spawnWithExtendedOptions` has returned a handle. */
+/** Set only after wxc-exec has actually spawned. */
 let started = false
 
 /** Caller-visible signal values, when a console delivers one to the runner. */
@@ -74,8 +75,8 @@ async function run() {
     controlBridge: controlRequested,
   })
 
-  const sdk = await loadMxcSdk()
-  probeBaseContainerRequest(sdk, request)
+  const config = buildWxcConfig(request)
+  probeBaseContainerRequest(config)
 
   let controlSocket
   if (controlRequested) {
@@ -90,7 +91,7 @@ async function run() {
   installSignalHandlers()
   let handle
   try {
-    handle = await sdk.spawnWithExtendedOptions(request, {
+    handle = await spawnWxc(config, {
       stdio: controlRequested ? 'pipes' : 'inherit',
     })
     started = true

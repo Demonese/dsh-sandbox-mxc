@@ -28,6 +28,7 @@
     "locale/*.json",
     "icon.svg",
     "docs",
+    "bin",
     "README.md",
     "LICENSE"
   ],
@@ -46,7 +47,8 @@
     "@deepseek-ai/dsh-sandbox": ">=0.3.0-rc.1"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-sandbox": ">=0.3.0-rc.1"
+    "@deepseek-ai/dsh-sandbox": ">=0.3.0-rc.1",
+    "@microsoft/mxc-sdk": "1.3.0"
   },
   "dsh": {
     "bundle": {
@@ -55,8 +57,5 @@
       ],
       "patch": "./cordis.patch.yml"
     }
-  },
-  "dependencies": {
-    "@microsoft/mxc-sdk": "1.3.0"
   }
 }

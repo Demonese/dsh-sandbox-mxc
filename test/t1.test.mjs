@@ -2,12 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   BaseContainerGuardError,
-  HOST_LOOPBACK_CAPABILITY,
   REQUIRED_UI_CAPABILITIES,
-  assertAvailableBackends,
-  assertPlatformSupport,
   assertRequestProbe,
-  loadMxcSdk,
   preflightBaseContainerHost,
   probeBaseContainerRequest,
 } from '../src/t1.js'
@@ -25,18 +21,6 @@ const goodUiCapabilities = () => ({
   canBlockDisplaySettingsChanges: true,
 })
 
-const goodSupport = () => ({
-  isSupported: true,
-  availableMethods: ['processcontainer', 'isolation_session', 'hyperlight'],
-  isolationTier: 'base-container',
-  uiCapabilities: goodUiCapabilities(),
-})
-
-const goodBackends = () => [
-  { backend: 'processcontainer', tier: 'base-container', capabilities: [HOST_LOOPBACK_CAPABILITY, 'filesystemDeniedPaths'] },
-  { backend: 'isolation_session' },
-]
-
 const goodProbe = () => ({
   error: undefined,
   tier: 'base-container',
@@ -52,63 +36,6 @@ const goodProbe = () => ({
   },
 })
 
-test('accepts BaseContainer T1 host support and backend facts', () => {
-  assert.doesNotThrow(() => assertPlatformSupport(goodSupport()))
-  assert.doesNotThrow(() => assertAvailableBackends(goodBackends()))
-  assert.doesNotThrow(() => assertAvailableBackends([...goodBackends(), goodBackends()[0]]))
-})
-
-test('rejects every non-BaseContainer host support shape', () => {
-  for (const support of [
-    undefined,
-    null,
-    { ...goodSupport(), isSupported: false },
-    { ...goodSupport(), availableMethods: ['isolation_session', 'hyperlight'] },
-    { ...goodSupport(), availableMethods: undefined },
-    { ...goodSupport(), availableMethods: 'processcontainer' },
-    { ...goodSupport(), isolationTier: undefined },
-    { ...goodSupport(), isolationTier: 'appcontainer-dacl' },
-    { ...goodSupport(), isolationTier: 'appcontainer-bfs' },
-    { ...goodSupport(), uiCapabilities: undefined },
-    { ...goodSupport(), uiCapabilities: null },
-    ...REQUIRED_UI_CAPABILITIES.map(capability => ({
-      ...goodSupport(),
-      uiCapabilities: { ...goodUiCapabilities(), [capability]: false },
-    })),
-    ...REQUIRED_UI_CAPABILITIES.map(capability => ({
-      ...goodSupport(),
-      uiCapabilities: { ...goodUiCapabilities(), [capability]: undefined },
-    })),
-  ]) {
-    assert.throws(() => assertPlatformSupport(support), BaseContainerGuardError)
-  }
-})
-
-test('rejects any ProcessContainer entry that is not BaseContainer or lacks loopback allow', () => {
-  for (const backends of [
-    undefined,
-    [],
-    null,
-    [{ backend: 'isolation_session', tier: 'base-container', capabilities: [HOST_LOOPBACK_CAPABILITY] }],
-    [{ backend: 'processcontainer', tier: undefined, capabilities: [HOST_LOOPBACK_CAPABILITY] }],
-    [{ backend: 'processcontainer', tier: 'appcontainer-bfs', capabilities: [HOST_LOOPBACK_CAPABILITY] }],
-    [{ backend: 'processcontainer', tier: 'appcontainer-dacl', capabilities: [HOST_LOOPBACK_CAPABILITY] }],
-    [{ backend: 'processcontainer', tier: 'base-container' }],
-    [{ backend: 'processcontainer', tier: 'base-container', capabilities: [] }],
-    [{ backend: 'processcontainer', tier: 'base-container', capabilities: ['filesystemDeniedPaths'] }],
-    [
-      ...goodBackends(),
-      { backend: 'processcontainer', tier: 'appcontainer-dacl', capabilities: [HOST_LOOPBACK_CAPABILITY] },
-    ],
-    [
-      ...goodBackends(),
-      { backend: 'processcontainer', tier: 'base-container', capabilities: [] },
-    ],
-  ]) {
-    assert.throws(() => assertAvailableBackends(backends), BaseContainerGuardError)
-  }
-})
-
 test('accepts a concrete request probe only with BaseContainer facts', () => {
   assert.doesNotThrow(() => assertRequestProbe(goodProbe()))
   // Warnings are diagnostics for optional capabilities (currently identity-less
@@ -118,16 +45,6 @@ test('accepts a concrete request probe only with BaseContainer facts', () => {
     error: null,
     warnings: ['failed to query identity-less loopback proxy support: unavailable'],
   }))
-  assert.doesNotThrow(() => assertPlatformSupport({
-    ...goodSupport(),
-    isolationWarnings: ['failed to query identity-less loopback proxy support: unavailable'],
-  }))
-  assert.doesNotThrow(() => assertAvailableBackends([{
-    backend: 'processcontainer',
-    tier: 'base-container',
-    capabilities: [HOST_LOOPBACK_CAPABILITY],
-    warnings: ['optional capability unavailable'],
-  }]))
 })
 
 test('rejects request probes that indicate fallback, DACL augmentation, or missing APIs', () => {
@@ -161,52 +78,48 @@ test('rejects request probes that indicate fallback, DACL augmentation, or missi
   }), /E_PROBE: probe failed second line/u)
 })
 
-test('host preflight is Windows-only and wraps SDK probe failures', () => {
-  const goodSdk = {
-    getPlatformSupport: goodSupport,
-    getAvailableBackends: goodBackends,
-  }
-  assert.doesNotThrow(() => preflightBaseContainerHost(goodSdk, 'win32'))
-  assert.throws(() => preflightBaseContainerHost(goodSdk, 'linux'), BaseContainerGuardError)
-  assert.throws(() => preflightBaseContainerHost({
-    getPlatformSupport() {
-      throw new Error('native probe failed')
-    },
-    getAvailableBackends: goodBackends,
-  }, 'win32'), /native probe failed/)
-  assert.throws(() => preflightBaseContainerHost({
-    getPlatformSupport: goodSupport,
-    getAvailableBackends() {
-      throw new Error('backend discovery failed')
-    },
-  }, 'win32'), /backend discovery failed/)
-  assert.throws(() => preflightBaseContainerHost({}, 'win32'), BaseContainerGuardError)
+test('host preflight is Windows-only, uses the injected probe, and wraps CLI failures', () => {
+  let calls = 0
+  assert.throws(() => preflightBaseContainerHost('linux'), /only available on Windows/u)
+  assert.equal(calls, 0)
+  assert.doesNotThrow(() => preflightBaseContainerHost('win32', () => {
+    calls += 1
+    return goodProbe()
+  }))
+  assert.equal(calls, 1)
+  assert.throws(() => preflightBaseContainerHost('win32', () => {
+    throw new Error('fake host probe exploded')
+  }), /MXC host probe failed: fake host probe exploded/u)
+  assert.throws(() => preflightBaseContainerHost('win32', () => ({
+    ...goodProbe(),
+    error: { code: 'E_HOST', message: 'fake host is unsupported' },
+  })), /MXC host probe reported an error: E_HOST: fake host is unsupported/u)
+  assert.throws(() => preflightBaseContainerHost('win32', () => ({
+    ...goodProbe(),
+    tier: 'appcontainer-bfs',
+  })), /MXC host probe resolved tier/u)
 })
 
-test('request probe wraps thrown SDK errors and enforces T1 facts', () => {
-  assert.doesNotThrow(() => probeBaseContainerRequest({ probe: goodProbe }, {}))
-  assert.throws(() => probeBaseContainerRequest({}, {}), BaseContainerGuardError)
-  assert.throws(() => probeBaseContainerRequest(null, {}), BaseContainerGuardError)
-  assert.throws(() => probeBaseContainerRequest({
-    probe() {
-      throw new Error('probe rejected request')
-    },
-  }, {}), /probe rejected request/)
-  assert.throws(() => probeBaseContainerRequest({
-    probe: () => ({ ...goodProbe(), tier: 'appcontainer-bfs' }),
-  }, {}), BaseContainerGuardError)
-})
-
-test('loads the installed MXC SDK and verifies its required BaseContainer exports', async () => {
-  const sdk = await loadMxcSdk()
-  for (const name of ['getPlatformSupport', 'getAvailableBackends', 'probe', 'spawnWithExtendedOptions']) {
-    assert.equal(typeof sdk[name], 'function', `${name} must be exported by the MXC SDK`)
-  }
+test('request probe receives the exact config and wraps CLI failures', () => {
+  const config = { version: '1.0.0', containerId: 'x' }
+  let seen
+  assert.doesNotThrow(() => probeBaseContainerRequest(config, value => {
+    seen = value
+    return goodProbe()
+  }))
+  assert.equal(seen, config)
+  assert.throws(() => probeBaseContainerRequest(config, () => {
+    throw new Error('fake probe exploded\nsecond line')
+  }), /MXC request probe failed: fake probe exploded second line/u)
+  assert.throws(() => probeBaseContainerRequest(config, () => ({
+    ...goodProbe(),
+    tier: 'appcontainer-bfs',
+  })), BaseContainerGuardError)
 })
 
 test('guard errors are single-line', () => {
   for (const invoke of [
-    () => assertPlatformSupport({ ...goodSupport(), isolationTier: 'x\ny' }),
+    () => assertRequestProbe({ ...goodProbe(), tier: 'x\ny' }),
     () => assertRequestProbe({ ...goodProbe(), error: 'line1\nline2' }),
   ]) {
     try {

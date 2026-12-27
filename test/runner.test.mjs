@@ -245,7 +245,7 @@ test('forwards workload exit codes and keeps workload exit 127 distinct from sta
   assert.equal(exit127.stderr.includes('mxc-runner:'), false, 'a workload exit 127 must not impersonate a startup failure')
 })
 
-test('forwards negative and high 32-bit workload exit codes like a direct Node child', {
+test('forwards negative and high 32-bit workload exit codes, noting wxc-exec special diagnostics', {
   skip: windowsSkip || mxcSkip,
 }, async t => {
   const workspace = tempRoot(t)
@@ -269,11 +269,18 @@ test('forwards negative and high 32-bit workload exit codes like a direct Node c
       `runner and direct child must agree for ${exitCode}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
     )
     assert.equal(result.stdout, '')
-    assert.equal(stderrForAssertions(result.stderr), '')
+    if (exitCode === 0xC0000142) {
+      // wxc-exec recognizes STATUS_DLL_INIT_FAILED as a known launch result
+      // and prints guidance even though it still forwards the code.
+      assert.match(result.stderr, /STATUS_DLL_INIT_FAILED \(0xC0000142\)/u)
+      assert.match(result.stderr, /"code":"backend_error"/u)
+    } else {
+      assert.equal(stderrForAssertions(result.stderr), '')
+    }
   }
 })
 
-test('reports a workload executable that MXC cannot launch as a runner startup failure', {
+test('reports a workload executable that wxc-exec cannot launch with the CLI failure envelope', {
   skip: windowsSkip || mxcSkip,
 }, async t => {
   const workspace = tempRoot(t)
@@ -282,9 +289,14 @@ test('reports a workload executable that MXC cannot launch as a runner startup f
     cwd: workspace,
     argv: ['C:\\does-not-exist\\mxc-missing-executable.exe'],
   })
-  assert.equal(result.code, 127, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`)
-  assert.match(result.stderr, /^mxc-runner: /mu)
-  assert.equal(result.stderr.trimEnd().split(/\r?\n/u).length, 1, `stderr:\n${result.stderr}`)
+  // wxc-exec starts and creates the sandbox before trying CreateProcessW. The
+  // native launch failure therefore arrives as wxc-exec's own exit status and
+  // JSON error, not as the runner's pre-spawn failure contract.
+  assert.equal(result.code, 4294967295, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`)
+  assert.equal(result.stdout, '')
+  assert.equal(result.stderr.includes('mxc-runner:'), false)
+  assert.match(result.stderr, /"code":"backend_error"/u)
+  assert.match(result.stderr, /CreateProcessW/u)
 })
 
 test('read-only permits ambient reads and container-temp writes while denying workspace and outside writes', {

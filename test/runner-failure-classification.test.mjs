@@ -8,14 +8,13 @@ import test from 'node:test'
 import { POLICY_VERSION, encodeRunnerPolicy } from '../src/runner-policy.js'
 
 const skip = process.platform !== 'win32' && 'Windows filesystem semantics required'
-const hookUrl = pathToFileURL(fileURLToPath(new URL('./support/fake-mxc-hook.mjs', import.meta.url))).href
+const hookUrl = pathToFileURL(fileURLToPath(new URL('./support/fake-wxc-hook.mjs', import.meta.url))).href
 const runnerPath = fileURLToPath(new URL('../runner.js', import.meta.url))
-const repoPath = fileURLToPath(new URL('..', import.meta.url))
 
 function runFake(t, behavior, argv = ['cmd.exe', '/c', 'exit', '0'], envExtra = {}, policyExtra = {}, control = false) {
   const workspace = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-mxc-runner-fake-')))
   t.after(() => rmSync(workspace, { recursive: true, force: true }))
-  const log = join(workspace, 'fake-sdk.log')
+  const log = join(workspace, 'fake-wxc.log')
   const policy = {
     version: POLICY_VERSION,
     mode: 'read-only',
@@ -24,7 +23,7 @@ function runFake(t, behavior, argv = ['cmd.exe', '/c', 'exit', '0'], envExtra = 
     readonlyPaths: [workspace],
     ...policyExtra,
   }
-  const env = { ...process.env, DSH_MXC_FAKE: behavior, DSH_MXC_FAKE_LOG: log, ...envExtra }
+  const env = { ...process.env, DSH_WXC_FAKE: behavior, DSH_WXC_FAKE_LOG: log, ...envExtra }
   for (const [key, value] of Object.entries(env)) {
     if (value === undefined) delete env[key]
   }
@@ -122,27 +121,6 @@ test('keeps a fake probe UI-capability failure in the runner startup-failure cla
     'mxc-runner: MXC request probe cannot enforce required UI restriction canBlockClipboardRead\n',
   )
   assert.deepEqual(events, ['probe'])
-})
-
-test('keeps a fake MXC SDK import failure in the runner startup-failure class', { skip }, t => {
-  const { result, events } = runFake(t, 'import-fail')
-  assert.equal(result.status, 127)
-  assert.equal(result.stdout, '')
-  assert.equal(result.stderr, 'mxc-runner: cannot load @microsoft/mxc-sdk/v1: fake sdk import exploded\n')
-  assert.deepEqual(events, [])
-})
-
-test('keeps an incomplete fake MXC SDK in the runner startup-failure class', { skip }, t => {
-  const { result, events } = runFake(t, 'good', ['cmd.exe', '/c', 'exit', '0'], {
-    DSH_MXC_FAKE_MODULE: 'missing',
-  })
-  assert.equal(result.status, 127)
-  assert.equal(result.stdout, '')
-  assert.equal(
-    result.stderr,
-    'mxc-runner: @microsoft/mxc-sdk/v1 does not expose the required BaseContainer APIs\n',
-  )
-  assert.deepEqual(events, [])
 })
 
 test('rejects an empty required environment variable before probing MXC', { skip }, t => {

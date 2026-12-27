@@ -3,9 +3,8 @@
  *
  * Usage: node --import fake-mxc-hook.mjs provider-failure-scenario.mjs <mode> <workspace>
  *
- * Modes: host-unsupported, platform-throw, backends-throw, ui-unsupported,
- * import-fail, concurrent-good, concurrent-failure, wrapper-limit,
- * abort-during-verification.
+ * Modes: host-unsupported, host-throw, ui-unsupported, concurrent-good,
+ * concurrent-failure, wrapper-limit, abort-during-verification.
  */
 import { findDshRuntimeRoot, registerDshPeers } from './dsh-runtime.mjs'
 
@@ -21,12 +20,11 @@ if (runtimeRoot === undefined) {
 }
 registerDshPeers(runtimeRoot)
 
-if (mode !== 'import-fail'
-  && mode !== 'concurrent-good'
+if (mode !== 'concurrent-good'
   && mode !== 'concurrent-failure'
   && mode !== 'wrapper-limit'
   && mode !== 'abort-during-verification') {
-  globalThis.__DSH_MXC_FAKE__ = { behavior: mode }
+  globalThis.__DSH_WXC_FAKE__ = { behavior: mode }
 }
 
 const { Context } = await import('@deepseek-ai/cordis')
@@ -41,7 +39,7 @@ try {
   let output
 
   if (mode === 'concurrent-good') {
-    globalThis.__DSH_MXC_FAKE__ = { behavior: 'slow-host' }
+    globalThis.__DSH_WXC_FAKE__ = { behavior: 'slow-host' }
     const results = await Promise.all([0, 1, 2].map(() => confine()))
     output = {
       mode,
@@ -49,7 +47,7 @@ try {
       enforcements: results.map(result => result.enforcement),
     }
   } else if (mode === 'concurrent-failure') {
-    globalThis.__DSH_MXC_FAKE__ = { behavior: 'slow-host-unsupported' }
+    globalThis.__DSH_WXC_FAKE__ = { behavior: 'slow-host-unsupported' }
     const errors = await Promise.all([0, 1, 2].map(async () => {
       try {
         await confine()
@@ -58,9 +56,9 @@ try {
         return { name: error?.name, code: error?.code, message: error?.message }
       }
     }))
-    globalThis.__DSH_MXC_FAKE__.behavior = 'good'
+    globalThis.__DSH_WXC_FAKE__.behavior = 'good'
     const second = await confine()
-    globalThis.__DSH_MXC_FAKE__.behavior = 'slow-host-unsupported'
+    globalThis.__DSH_WXC_FAKE__.behavior = 'slow-host-unsupported'
     const third = await confine()
     output = {
       mode,
@@ -69,7 +67,7 @@ try {
       third: { argv: third.argv },
     }
   } else if (mode === 'wrapper-limit') {
-    globalThis.__DSH_MXC_FAKE__ = { behavior: 'good' }
+    globalThis.__DSH_WXC_FAKE__ = { behavior: 'good' }
     const { fileURLToPath } = await import('node:url')
     const { MAX_WINDOWS_COMMAND_LINE_CHARS, toWindowsCommandLine } = await import('../../src/win32-command.js')
     const { buildRunnerPolicy } = await import('../../src/policy.js')
@@ -121,7 +119,7 @@ try {
     // Abort from inside the shared host probe, simulating a signal that
     // arrives while verification is in flight. One slow preflight still
     // must serve the two non-aborted callers.
-    globalThis.__DSH_MXC_FAKE__ = {
+    globalThis.__DSH_WXC_FAKE__ = {
       behavior: 'host-aborts-caller',
       abort: () => controller.abort(),
     }
@@ -146,15 +144,13 @@ try {
 
     let second
     let third
-    if (mode !== 'import-fail') {
-      // A failed preflight must not be cached: the next call should preflight
-      // again and succeed. A successful preflight must be cached: the third
-      // call should skip preflight even while the fake behaves as unsupported.
-      globalThis.__DSH_MXC_FAKE__.behavior = 'good'
-      second = await confine()
-      globalThis.__DSH_MXC_FAKE__.behavior = mode
-      third = await confine()
-    }
+    // A failed preflight must not be cached: the next call should preflight
+    // again and succeed. A successful preflight must be cached: the third
+    // call should skip preflight even while the fake behaves as unsupported.
+    globalThis.__DSH_WXC_FAKE__.behavior = 'good'
+    second = await confine()
+    globalThis.__DSH_WXC_FAKE__.behavior = mode
+    third = await confine()
 
     output = {
       mode,

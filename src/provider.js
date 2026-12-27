@@ -25,7 +25,7 @@ import { errorDetail } from './errors.js'
 import { withHostLocalAppData } from './local-app-data.js'
 import { buildRunnerPolicy } from './policy.js'
 import { POLICY_FLAG, encodeRunnerPolicy } from './runner-policy.js'
-import { loadMxcSdk, preflightBaseContainerHost } from './t1.js'
+import { preflightBaseContainerHost } from './t1.js'
 import { toWindowsCommandLine } from './win32-command.js'
 
 const runnerPath = fileURLToPath(new URL('../runner.js', import.meta.url))
@@ -47,15 +47,14 @@ let hostVerified = false
 let hostVerification
 
 /**
- * Load the SDK and run the host-level T1 preflight at most once at a time.
+ * Run the host-level T1 probe at most once at a time.
  *
  * @returns {Promise<void>} resolves after host verification succeeds.
  */
 function verifyHostOnce() {
   if (hostVerification === undefined) {
     const verification = (async () => {
-      const sdk = await loadMxcSdk()
-      preflightBaseContainerHost(sdk)
+      preflightBaseContainerHost()
       hostVerified = true
     })()
     hostVerification = verification

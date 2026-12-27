@@ -7,6 +7,11 @@
  * with the approved loopback and default-deny UI capabilities. The required UI
  * field names are duplicated here deliberately.
  */
+import { spawnSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+
+const WXC_EXECUTABLE = fileURLToPath(new URL('../../bin/wxc-exec.exe', import.meta.url))
+
 const UI_CAPABILITIES = [
   'canBlockClipboardRead',
   'canBlockClipboardWrite',
@@ -24,54 +29,48 @@ export async function checkMxcHost() {
   if (process.platform !== 'win32') {
     return { available: false, reason: 'MXC BaseContainer is Windows-only' }
   }
-  let sdk
+  const result = spawnSync(WXC_EXECUTABLE, ['--probe'], {
+    encoding: 'utf8',
+    timeout: 10000,
+    windowsHide: true,
+  })
+  if (result.error !== undefined) {
+    return { available: false, reason: `wxc-exec probe failed: ${result.error.message}` }
+  }
+  let support
   try {
-    sdk = await import('@microsoft/mxc-sdk/v1')
+    support = JSON.parse(result.stdout)
   } catch (error) {
-    return { available: false, reason: `MXC SDK is unavailable: ${error?.message ?? String(error)}` }
+    return { available: false, reason: `wxc-exec probe returned invalid JSON: ${error?.message ?? String(error)}` }
+  }
+  if (result.status !== 0) {
+    return { available: false, reason: `wxc-exec probe exited with ${String(result.status)}` }
   }
   try {
-    const support = sdk.getPlatformSupport()
-    if (support?.isSupported !== true) {
-      return { available: false, reason: 'MXC reports this host as unsupported' }
+    if (support?.error !== undefined && support?.error !== null && support?.error !== '') {
+      return { available: false, reason: `wxc-exec probe reported: ${JSON.stringify(support.error)}` }
     }
-    if (!Array.isArray(support.availableMethods) || !support.availableMethods.includes('processcontainer')) {
-      return { available: false, reason: 'MXC does not list processcontainer' }
-    }
-    if (support.isolationTier !== 'base-container') {
+    if (support?.tier !== 'base-container') {
       return {
         available: false,
-        reason: `MXC isolation tier is ${JSON.stringify(support.isolationTier)}, not base-container`,
+        reason: `MXC isolation tier is ${JSON.stringify(support?.tier)}, not base-container`,
       }
     }
-    if (support.uiCapabilities === null || typeof support.uiCapabilities !== 'object') {
+    if (support.needsDaclAugmentation !== false) {
+      return { available: false, reason: 'MXC requires DACL augmentation' }
+    }
+    if (support.probes?.baseContainerApiPresent !== true) {
+      return { available: false, reason: 'MXC reports no BaseContainer API' }
+    }
+    if (support.probes?.baseContainerSupportsIngressHostLoopbackAllow !== true) {
+      return { available: false, reason: 'MXC BaseContainer lacks ingressHostLoopbackAllow' }
+    }
+    if (support.probes?.uiCapabilities === null || typeof support.probes?.uiCapabilities !== 'object') {
       return { available: false, reason: 'MXC host did not report UI restriction capabilities' }
     }
     for (const capability of UI_CAPABILITIES) {
-      if (support.uiCapabilities[capability] !== true) {
+      if (support.probes.uiCapabilities[capability] !== true) {
         return { available: false, reason: `MXC host cannot enforce required UI restriction ${capability}` }
-      }
-    }
-    const backends = sdk.getAvailableBackends()
-    const processContainers = Array.isArray(backends)
-      ? backends.filter(entry => entry?.backend === 'processcontainer')
-      : []
-    if (processContainers.length === 0) {
-      return { available: false, reason: 'MXC does not offer the processcontainer backend' }
-    }
-    for (const processContainer of processContainers) {
-      if (processContainer?.tier !== 'base-container') {
-        return {
-          available: false,
-          reason: `MXC processcontainer tier is ${JSON.stringify(processContainer?.tier)}, not base-container`,
-        }
-      }
-      if (!Array.isArray(processContainer.capabilities)
-        || !processContainer.capabilities.includes('ingressHostLoopbackAllow')) {
-        return {
-          available: false,
-          reason: 'MXC processcontainer lacks ingressHostLoopbackAllow',
-        }
       }
     }
     return { available: true, reason: 'BaseContainer host available' }

@@ -15,22 +15,21 @@ const skip = runtimeRoot === undefined
     ? 'Windows filesystem semantics required'
     : false
 
-const hookUrl = pathToFileURL(fileURLToPath(new URL('./support/fake-mxc-hook.mjs', import.meta.url))).href
+const hookUrl = pathToFileURL(fileURLToPath(new URL('./support/fake-wxc-hook.mjs', import.meta.url))).href
 const scenarioPath = fileURLToPath(new URL('./support/provider-failure-scenario.mjs', import.meta.url))
 const runnerPath = fileURLToPath(new URL('../runner.js', import.meta.url))
 const repoPath = fileURLToPath(new URL('..', import.meta.url))
 
-function runScenario(t, mode, envOverrides = {}) {
+function runScenario(t, mode) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-mxc-provider-fake-')))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const workspace = join(root, 'workspace')
-  const log = join(root, 'fake-sdk.log')
-  const env = { ...process.env, DSH_MXC_FAKE_LOG: log }
+  const log = join(root, 'fake-wxc.log')
+  const env = { ...process.env, DSH_WXC_FAKE_LOG: log }
   if (installDir !== undefined) env.DSH_INSTALL_DIR = installDir
   for (const key of Object.keys(env)) {
-    if (key.toLowerCase() === 'dsh_mxc_fake') delete env[key]
+    if (key.toLowerCase() === 'dsh_wxc_fake') delete env[key]
   }
-  Object.assign(env, envOverrides)
 
   const result = spawnSync(
     process.execPath,
@@ -46,44 +45,21 @@ function runScenario(t, mode, envOverrides = {}) {
   return { output, events }
 }
 
-test('reports fake host/backend preflight failures as SANDBOX_UNAVAILABLE and caches only success', {
+test('reports fake host preflight failures as SANDBOX_UNAVAILABLE and caches only success', {
   skip,
 }, t => {
   const cases = [
     {
       mode: 'host-unsupported',
-      message: /MXC reports that this host is not supported/u,
-      events: [
-        'platform-support',
-        'available-backends',
-        'platform-support',
-        'available-backends',
-      ],
+      message: /fake host is unsupported/u,
     },
     {
-      mode: 'platform-throw',
-      message: /fake platform support exploded/u,
-      events: ['platform-support', 'platform-support', 'available-backends'],
-    },
-    {
-      mode: 'backends-throw',
-      message: /fake backend discovery exploded/u,
-      events: [
-        'platform-support',
-        'available-backends',
-        'platform-support',
-        'available-backends',
-      ],
+      mode: 'host-throw',
+      message: /fake host probe exploded second line/u,
     },
     {
       mode: 'ui-unsupported',
       message: /cannot enforce required UI restriction canBlockInputInjection/u,
-      events: [
-        'platform-support',
-        'available-backends',
-        'platform-support',
-        'available-backends',
-      ],
     },
   ]
 
@@ -116,22 +92,11 @@ test('reports fake host/backend preflight failures as SANDBOX_UNAVAILABLE and ca
       allowedExitCodes: [127],
       fatalSignatures: ['mxc-runner: '],
     }])
-    assert.deepEqual(events, entry.events, entry.mode)
+    assert.deepEqual(events, ['host-probe', 'host-probe'], entry.mode)
   }
 })
 
-test('reports an MXC SDK load failure as SANDBOX_UNAVAILABLE', { skip }, t => {
-  const { output, events } = runScenario(t, 'import-fail', { DSH_MXC_FAKE: 'import-fail' })
-  assert.equal(output.firstError?.code, 'SANDBOX_UNAVAILABLE')
-  assert.match(output.firstError.message, /Runner failure: /u)
-  assert.match(output.firstError.message, /cannot load @microsoft\/mxc-sdk\/v1/u)
-  assert.match(output.firstError.message, /fake sdk import exploded/u)
-  assert.equal(output.second, undefined)
-  assert.equal(output.third, undefined)
-  assert.deepEqual(events, [])
-})
-
-test('coalesces concurrent cold host verification into one SDK preflight', { skip }, t => {
+test('coalesces concurrent cold host verification into one CLI probe', { skip }, t => {
   const { output, events } = runScenario(t, 'concurrent-good')
   assert.equal(output.mode, 'concurrent-good')
   assert.equal(output.argvs.length, 3)
@@ -143,7 +108,7 @@ test('coalesces concurrent cold host verification into one SDK preflight', { ski
     assert.deepEqual(argv.slice(5), ['cmd.exe', '/c', 'exit', '0'])
   }
   assert.deepEqual(output.enforcements, ['partial', 'partial', 'partial'])
-  assert.deepEqual(events, ['platform-support', 'available-backends'])
+  assert.deepEqual(events, ['host-probe'])
 })
 
 test('shares a failed concurrent host verification, then retries and caches success', { skip }, t => {
@@ -154,17 +119,12 @@ test('shares a failed concurrent host verification, then retries and caches succ
     assert.ok(error, 'each concurrent caller must observe the shared failure')
     assert.equal(error.code, 'SANDBOX_UNAVAILABLE')
     assert.match(error.message, /Runner failure: /u)
-    assert.match(error.message, /MXC reports that this host is not supported/u)
+    assert.match(error.message, /fake host is unsupported/u)
   }
   assert.equal(output.second.argv[1], runnerPath)
   assert.deepEqual(output.third.argv, output.second.argv)
   assert.equal(output.second.enforcement, 'partial')
-  assert.deepEqual(events, [
-    'platform-support',
-    'available-backends',
-    'platform-support',
-    'available-backends',
-  ])
+  assert.deepEqual(events, ['host-probe', 'host-probe'])
 })
 
 test('validates the complete wrapped runner command line before host verification', { skip }, t => {
@@ -177,7 +137,7 @@ test('validates the complete wrapped runner command line before host verificatio
   assert.equal(output.overError?.name, 'RangeError')
   assert.match(output.overError.message, /32767 UTF-16 code units; Windows allows at most 32766/u)
   assert.equal(output.fittedWrapperLineLength, 32766)
-  assert.deepEqual(events, ['platform-support', 'available-backends'])
+  assert.deepEqual(events, ['host-probe'])
 })
 
 test('rejects an aborted caller without cancelling shared in-flight host verification', { skip }, t => {
@@ -190,5 +150,5 @@ test('rejects an aborted caller without cancelling shared in-flight host verific
     assert.equal(result.status, 'fulfilled')
     assert.equal(result.enforcement, 'partial')
   }
-  assert.deepEqual(events, ['platform-support', 'available-backends'])
+  assert.deepEqual(events, ['host-probe'])
 })

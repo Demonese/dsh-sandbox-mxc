@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, dirname, extname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -7,6 +8,7 @@ import test from 'node:test'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const readJson = path => JSON.parse(readFileSync(join(root, path), 'utf8'))
+const sha256 = path => createHash('sha256').update(readFileSync(join(root, path))).digest('hex')
 const pkg = readJson('package.json')
 const lock = readJson('package-lock.json')
 
@@ -63,11 +65,14 @@ test('manifest declares the expected DSH bundle, platform, and engine requiremen
   })
 })
 
-test('manifest pins the researched MXC SDK version and lockfile agrees', () => {
-  assert.equal(pkg.dependencies?.['@microsoft/mxc-sdk'], '1.3.0')
+test('keeps the MXC SDK as a development dependency only', () => {
+  assert.equal(pkg.dependencies?.['@microsoft/mxc-sdk'], undefined)
+  assert.equal(pkg.devDependencies?.['@microsoft/mxc-sdk'], '1.3.0')
   assert.equal(lock.lockfileVersion, 3)
-  assert.equal(lock.packages[''].dependencies?.['@microsoft/mxc-sdk'], '1.3.0')
+  assert.equal(lock.packages[''].dependencies?.['@microsoft/mxc-sdk'], undefined)
+  assert.equal(lock.packages[''].devDependencies?.['@microsoft/mxc-sdk'], '1.3.0')
   assert.equal(lock.packages['node_modules/@microsoft/mxc-sdk']?.version, '1.3.0')
+  assert.equal(lock.packages['node_modules/@microsoft/mxc-sdk']?.dev, true)
 })
 
 test('the bundle patch disables the stock sandbox row and inserts the MXC provider', () => {
@@ -92,6 +97,8 @@ test('runtime, metadata, and documentation files are present and listed for pack
     'src/control-bridge.js',
     'src/local-app-data.js',
     'src/t1.js',
+    'src/wxc-config.js',
+    'src/wxc-exec.js',
     'src/paths.js',
     'src/win32-command.js',
     'src/errors.js',
@@ -100,6 +107,8 @@ test('runtime, metadata, and documentation files are present and listed for pack
     'locale/en.json',
     'locale/zh.json',
     'icon.svg',
+    'bin/wxc-exec.exe',
+    'bin/wxc-exec.LICENSE.md',
     'README.md',
     'LICENSE',
     'docs/INSTALLATION.md',
@@ -112,7 +121,7 @@ test('runtime, metadata, and documentation files are present and listed for pack
   ]) {
     assert.equal(existsSync(join(root, path)), true, `${path} must exist`)
   }
-  for (const entry of ['index.js', 'runner.js', 'src', 'cordis.patch.yml', 'locale/*.json', 'icon.svg', 'docs', 'README.md', 'LICENSE']) {
+  for (const entry of ['index.js', 'runner.js', 'src', 'cordis.patch.yml', 'locale/*.json', 'icon.svg', 'docs', 'bin', 'README.md', 'LICENSE']) {
     assert.ok(pkg.files.includes(entry), `package.json files must include ${entry}`)
   }
   const icon = statSync(join(root, 'icon.svg'))
@@ -126,6 +135,26 @@ test('runtime, metadata, and documentation files are present and listed for pack
   assert.match(license, /^Copyright \d{4} /)
   assert.match(license, /Permission is hereby granted, free of charge/)
   assert.match(license, /THE SOFTWARE IS PROVIDED/)
+
+  // The vendored executor must stay the exact binary from the pinned MXC SDK
+  // release; the upstream MIT notice ships beside it.
+  assert.equal(
+    sha256('bin/wxc-exec.exe'),
+    '99d697f3a29b16432ed6e53b339302acb554cf7750526a9815416e4311bc1bb5',
+    'bin/wxc-exec.exe must match the reviewed @microsoft/mxc-sdk@1.3.0 x64 binary',
+  )
+  const devWxc = join(root, 'node_modules/@microsoft/mxc-sdk/bin/x64/wxc-exec.exe')
+  if (existsSync(devWxc)) {
+    assert.equal(
+      sha256('bin/wxc-exec.exe'),
+      sha256('node_modules/@microsoft/mxc-sdk/bin/x64/wxc-exec.exe'),
+      'refresh bin/wxc-exec.exe from the pinned devDependency after an SDK upgrade',
+    )
+  }
+  const wxcLicense = readFileSync(join(root, 'bin/wxc-exec.LICENSE.md'), 'utf8')
+  assert.match(wxcLicense, /Copyright \(c\) Microsoft Corporation/)
+  assert.match(wxcLicense, /Permission is hereby granted, free of charge/)
+  assert.match(wxcLicense, /THE SOFTWARE IS PROVIDED/)
 
   const markdown = [
     'README.md',
@@ -159,9 +188,10 @@ test('locale metadata is complete for both shipped languages', () => {
   }
 })
 
-test('.gitattributes enforces LF for text files', () => {
+test('.gitattributes enforces LF for text files and keeps the executor binary', () => {
   const attributes = readFileSync(join(root, '.gitattributes'), 'utf8')
   assert.match(attributes, /^\* text=auto eol=lf$/m)
+  assert.match(attributes, /^\*\.exe binary$/m)
 })
 
 test('all repository text files use LF and all JavaScript files parse', () => {
