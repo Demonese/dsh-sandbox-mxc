@@ -29,6 +29,7 @@ npm run pack:dist
 
 - 脚本实际执行 `npm pack --pack-destination dist --cache .npm-cache`。
 - 产物写入 `dist/chuikingshek-dsh-sandbox-mxc-<version>.tgz`，版本号取自 `package.json`；`0.1.4` 对应 `dist/chuikingshek-dsh-sandbox-mxc-0.1.4.tgz`。
+- 打包清单（`package.json` 的 `files`）包含运行时、`docs/`、`README.md` 与 `LICENSE`；`package.json` 声明 `"license": "MIT"`。
 - 打包使用仓库根目录下的 `.npm-cache/`，不依赖全局 npm cache；`dist/` 与 `.npm-cache/` 均被 `.gitignore` 忽略，不进版本库。
 - 使用仓库内 cache 是为了与全局 cache 隔离：受限终端写入全局 cache 可能失败（曾出现 EPERM），因此脚本固定使用仓库内 cache。
 - 安装 tarball 的命令与 `file:` 依赖说明见 [安装与使用](INSTALLATION.md) 的“从发布包安装”与“升级与回滚”。
@@ -61,7 +62,8 @@ npm run pack:dist
 | `docs/` | 按主题拆分的文档，见下方列表 |
 | `test/` | 清单/行尾、单元、provider、runner 集成测试与支持文件 |
 | `icon.svg` | 插件图标 |
-| `package.json` | 插件清单：版本、`engines`、`exports`/`files`、`scripts`（`test`、`pack:dist`）、`dsh.bundle` 声明与 MXC SDK 依赖 |
+| `package.json` | 插件清单：版本、`license`、`engines`、`exports`/`files`、`scripts`（`test`、`pack:dist`）、`dsh.bundle` 声明与 MXC SDK 依赖 |
+| `LICENSE` | MIT 许可文本 |
 
 仓库现有八份文档：[README](../README.md)（仓库根），以及 `docs/` 下的 [安装与使用](INSTALLATION.md)、[架构与运行流程](ARCHITECTURE.md)、[MXC 接入与实测记录](MXC-INTEGRATION.md)、[设计决策](DECISIONS.md)、[已知限制](LIMITATIONS.md)、[测试与验证](TESTING.md)、[开发与发布](DEVELOPMENT.md)。
 

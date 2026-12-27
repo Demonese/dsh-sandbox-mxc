@@ -3,6 +3,7 @@
   "version": "0.1.4",
   "private": true,
   "description": "DeepSeek Harness sandbox provider and runner that replace the built-in Windows ACL backend with Microsoft Execution Containers (MXC) BaseContainer (T1) confinement.",
+  "license": "MIT",
   "type": "module",
   "main": "./index.js",
   "exports": {
@@ -20,7 +21,8 @@
     "locale/*.json",
     "icon.svg",
     "docs",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "test": "node --test --test-concurrency=1 \"test/*.test.mjs\"",

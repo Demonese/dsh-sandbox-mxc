@@ -44,3 +44,7 @@ dsh plugin --profile <profile> add '.\dist\chuikingshek-dsh-sandbox-mxc-0.1.4.tg
 | [已知限制](docs/LIMITATIONS.md) | 安全/语义限制、已知差异与验证缺口 |
 | [测试与验证](docs/TESTING.md) | 测试方式、覆盖范围与验证记录 |
 | [开发与发布](docs/DEVELOPMENT.md) | 开发命令、打包流程、目录结构、版本历史与升级重验 |
+
+## 许可
+
+MIT，见 [LICENSE](LICENSE)。

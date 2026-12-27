@@ -25,7 +25,7 @@ function listFiles(dir, files = []) {
 
 const files = listFiles(root)
 const textExtensions = new Set(['.editorconfig', '.gitattributes', '.gitignore', '.js', '.json', '.md', '.mjs', '.svg', '.yaml', '.yml'])
-const textFiles = files.filter(file => textExtensions.has(extname(file)) || ['.gitattributes', '.gitignore', '.editorconfig'].includes(basename(file)))
+const textFiles = files.filter(file => textExtensions.has(extname(file)) || ['.gitattributes', '.gitignore', '.editorconfig', 'LICENSE'].includes(basename(file)))
 
 test('manifest declares the expected DSH bundle, platform, and engine requirements', () => {
   assert.equal(pkg.name, '@chuikingshek/dsh-sandbox-mxc')
@@ -33,6 +33,8 @@ test('manifest declares the expected DSH bundle, platform, and engine requiremen
   assert.equal(lock.version, pkg.version)
   assert.equal(lock.packages[''].name, pkg.name)
   assert.equal(lock.packages[''].version, pkg.version)
+  assert.equal(pkg.license, 'MIT')
+  assert.equal(lock.packages[''].license, pkg.license)
   assert.equal(pkg.type, 'module')
   assert.deepEqual(pkg.engines, {
     node: '^24.22.3 || >=26.13.1',
@@ -91,6 +93,7 @@ test('runtime, metadata, and documentation files are present and listed for pack
     'locale/zh.json',
     'icon.svg',
     'README.md',
+    'LICENSE',
     'docs/INSTALLATION.md',
     'docs/ARCHITECTURE.md',
     'docs/MXC-INTEGRATION.md',
@@ -101,7 +104,7 @@ test('runtime, metadata, and documentation files are present and listed for pack
   ]) {
     assert.equal(existsSync(join(root, path)), true, `${path} must exist`)
   }
-  for (const entry of ['index.js', 'runner.js', 'src', 'cordis.patch.yml', 'locale/*.json', 'icon.svg', 'docs', 'README.md']) {
+  for (const entry of ['index.js', 'runner.js', 'src', 'cordis.patch.yml', 'locale/*.json', 'icon.svg', 'docs', 'README.md', 'LICENSE']) {
     assert.ok(pkg.files.includes(entry), `package.json files must include ${entry}`)
   }
   const icon = statSync(join(root, 'icon.svg'))
@@ -110,6 +113,11 @@ test('runtime, metadata, and documentation files are present and listed for pack
   assert.match(svg, /^<svg\b/)
   assert.match(svg, /viewBox="0 0 36 36"/)
   assert.equal(/<script\b|<text\b|foreignObject/i.test(svg), false, 'icon must be self-contained geometry')
+
+  const license = readFileSync(join(root, 'LICENSE'), 'utf8')
+  assert.match(license, /^Copyright \d{4} /)
+  assert.match(license, /Permission is hereby granted, free of charge/)
+  assert.match(license, /THE SOFTWARE IS PROVIDED/)
 
   const markdown = [
     'README.md',
