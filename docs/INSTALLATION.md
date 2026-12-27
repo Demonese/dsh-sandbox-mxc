@@ -11,7 +11,7 @@
 | DSH | `>=0.3.0-rc.1`（`engines.dsh`）；已验证的 DSH 版本范围见 [测试与验证](TESTING.md) 第 1 节 |
 | Node.js | `^24.22.3 \|\| >=26.13.1`（`engines.node`） |
 | MXC SDK | `@microsoft/mxc-sdk@1.3.0`（精确锁定）；仅使用 ProcessContainer + BaseContainer（T1）；不需要安装可选的 NVX runtime |
-| Host | Windows（`win32`）；MXC ProcessContainer 要求受支持的 Windows 11 24H2+ build（26H2 ≥ `26300.9550`）；是否可用以运行时 host 探测为准 |
+| Host | Windows（`win32`）；MXC ProcessContainer 要求受支持的 Windows 11 24H2+ build（26H2 ≥ `26300.9550`）；CPU 架构仅 x64 或 arm64（微软未提供 32 位 x86 的 `wxc-exec.exe`，其他架构在启动前失败）；是否可用以运行时 host 探测为准 |
 
 DSH 的 `danger-full-access` 模式不经过本 provider；若意外传入 `confine()`，会 fail closed。MXC T1 不可用、宿主能力不满足或策略无法强制时，插件不启动工作负载，也不降级到其他 backend。
 

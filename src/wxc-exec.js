@@ -1,10 +1,13 @@
 /**
- * Direct invocation of the bundled `wxc-exec.exe`.
+ * Direct invocation of the architecture-matched bundled `wxc-exec.exe`.
  *
- * The binary is shipped in `bin/` and is independent of `@microsoft/mxc-sdk`
- * at runtime. Probes use `--probe`; workloads receive their exact one-shot
- * config through `MXC_CONFIG_BASE64` and `--config-env`, keeping the config out
- * of the process command line. Normal runs inherit stdin and stdout; stderr
+ * The binaries are shipped in `bin/` (x64 at `bin/wxc-exec.exe`, arm64 at
+ * `bin/arm64/wxc-exec.exe`) and are independent of `@microsoft/mxc-sdk` at
+ * runtime. The executable is selected from `process.arch`; architectures
+ * without a bundled build fail before spawning. Probes use `--probe`;
+ * workloads receive their exact one-shot config through `MXC_CONFIG_BASE64`
+ * and `--config-env`, keeping the config out of the process command line.
+ * Normal runs inherit stdin and stdout; stderr
  * is piped (and relayed by the caller) so the runner can inspect wxc-exec's
  * final error envelope. Control runs receive pipes for all three streams.
  */
@@ -12,8 +15,36 @@ import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { errorDetail } from './errors.js'
 
-/** Path of the executable vendored in this package's bin directory. */
-export const WXC_EXECUTABLE_PATH = fileURLToPath(new URL('../bin/wxc-exec.exe', import.meta.url))
+/**
+ * Bundled executables keyed by Node CPU architecture. The x64 binary keeps the
+ * original package-root path; the arm64 binary is nested beside it.
+ */
+const WXC_EXECUTABLES = Object.freeze({
+  x64: fileURLToPath(new URL('../bin/wxc-exec.exe', import.meta.url)),
+  arm64: fileURLToPath(new URL('../bin/arm64/wxc-exec.exe', import.meta.url)),
+})
+
+/** CPU architectures with a bundled wxc-exec executable. */
+export const WXC_SUPPORTED_ARCHITECTURES = Object.freeze(Object.keys(WXC_EXECUTABLES))
+
+/**
+ * Resolve the bundled executable for a Node CPU architecture.
+ *
+ * Microsoft does not publish a 32-bit x86 wxc-exec build, and unsupported
+ * architectures must not silently fall back to x64.
+ *
+ * @param {string} [arch] - Node `process.arch` value; defaults to the current process.
+ * @returns {string} absolute path to the matching executable.
+ * @throws {Error} when no executable is bundled for the architecture.
+ */
+export function resolveWxcExecutablePath(arch = process.arch) {
+  if (!Object.hasOwn(WXC_EXECUTABLES, arch)) {
+    throw new Error(
+      `wxc-exec supports only ${WXC_SUPPORTED_ARCHITECTURES.join(' and ')} CPU architectures; no executable is bundled for ${arch}`,
+    )
+  }
+  return WXC_EXECUTABLES[arch]
+}
 
 /** Environment variable carrying the base64-encoded one-shot config. */
 export const WXC_CONFIG_ENV = 'MXC_CONFIG_BASE64'
@@ -55,9 +86,10 @@ function probeError(stdout, stderr) {
  * @throws {Error} when wxc-exec cannot run, times out, or returns no usable JSON.
  */
 export function probeWxc(config) {
+  const executablePath = resolveWxcExecutablePath()
   const args = ['--probe']
   if (config !== undefined) args.push('--config-env')
-  const result = spawnSync(WXC_EXECUTABLE_PATH, args, {
+  const result = spawnSync(executablePath, args, {
     env: buildWxcEnvironment(config),
     encoding: 'utf8',
     windowsHide: true,
@@ -68,7 +100,7 @@ export function probeWxc(config) {
     const reason = result.error.code === 'ETIMEDOUT'
       ? `timed out after ${WXC_PROBE_TIMEOUT_MS}ms`
       : errorDetail(result.error)
-    throw new Error(`cannot run ${WXC_EXECUTABLE_PATH}: ${reason}`)
+    throw new Error(`cannot run ${executablePath}: ${reason}`)
   }
   const stdout = (result.stdout ?? '').trim()
   let parsed
@@ -115,7 +147,8 @@ export async function spawnWxc(config, { stdio = 'pipes', captureStderr = false 
   if (typeof captureStderr !== 'boolean') {
     throw new TypeError('captureStderr must be a boolean')
   }
-  const child = spawn(WXC_EXECUTABLE_PATH, ['--config-env'], {
+  const executablePath = resolveWxcExecutablePath()
+  const child = spawn(executablePath, ['--config-env'], {
     env: buildWxcEnvironment(config),
     // The SDK calls this mode 'pipes'; Node's spawn option is 'pipe'.
     stdio: stdio === 'pipes'
@@ -135,7 +168,7 @@ export async function spawnWxc(config, { stdio = 'pipes', captureStderr = false 
     }
     const onError = error => {
       child.off('spawn', onSpawn)
-      reject(new Error(`cannot start ${WXC_EXECUTABLE_PATH}: ${errorDetail(error)}`))
+      reject(new Error(`cannot start ${executablePath}: ${errorDetail(error)}`))
     }
     child.once('spawn', onSpawn)
     child.once('error', onError)

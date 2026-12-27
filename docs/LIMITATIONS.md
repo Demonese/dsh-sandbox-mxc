@@ -14,6 +14,7 @@
 - **网络固定 allow-all**：`egress.default: allow`、`ingress.default: allow`、`hostLoopback: allow`，没有 egress 过滤能力；容器内访问宿主 loopback 已验证，真实互联网访问未验证（见第 3 节）。
 - **`describe()` 解析为 `undefined`**：DSH 的 `SandboxRunner` 联合类型没有 MXC 身份；headless JSON 不呈现 `describe()`/`enforcement`；拒绝结果中的 `[sandbox: file access denied under <mode> mode]` 仍能正确生成。
 - **错误文本**：单行、上限 512 字符（保留 code/message、折叠空白并截断），不输出结构化 details；MXC 启动错误可能包含路径与原生诊断。`cmd.exe` 在中文系统上的本地化/编码拒绝文本可能无法匹配英文 denial 签名（与内置 Windows backend 的方言限制类似）。
+- **CPU 架构限制**：仅支持 x64 与 arm64；随包分别提供 `bin/wxc-exec.exe`（x64）与 `bin/arm64/wxc-exec.exe`（arm64），并按 `process.arch` 选择。微软未提供 32 位 x86 的 `wxc-exec.exe` 构建；其他架构会在 host 探测或启动前报错，不回退到 x64。
 - **warnings 不参与 T1 判定**：`PlatformSupport.isolationWarnings`、`ProbeOutput.warnings` 与 `AvailableBackend.warnings` 仅作可选能力诊断，不作为 T1 事实、不阻断启动；未来 SDK 若用 warnings 表达 tier 降级，升级时需重新评估（当前 warning 来源见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) §2.2）。
 - **DSH 版本声明与验证范围**：`engines.dsh`/peer 声明 `>=0.3.0-rc.1`，但 `0.3.0-rc.1`/`0.3.0-rc.2` 未运行；完整测试在 `0.3.0-rc.3`、`0.3.0-rc.5` 与 `0.4.0-rc.1` 上通过（`0.3.0-rc.3`/`0.3.0-rc.5` 于 2026-12-26 验证；2026-12-27 以当前夹具在 `0.3.0-rc.5` 与 `0.4.0-rc.1` 上重跑），`0.3.0-rc.4` 覆盖 `provider`/`policy`/`provider-failure` 的 peer 回退路径。版本矩阵与命令见 [TESTING.md](TESTING.md)，升级后重验清单见 [DEVELOPMENT.md](DEVELOPMENT.md)。范围不随 `0.4.0-rc.1` 调整：DSH 的插件兼容检查在 `engines.dsh` 存在时只读该字段、不检查 peerDependencies，且检查时把预发布版本纳入范围匹配（`includePrerelease: true`），`0.4.0-rc.1` 因此满足；peer 范围仅在该字段缺失时参与判定，profile 的 pnpm 为 `autoInstallPeers: false` 且未设 `strict-peer-dependencies`，至多产生 [INSTALLATION.md](INSTALLATION.md) 已说明可忽略的 pnpm peer 警告。
 - **SDK spawn 边界假设**：本插件假设 `spawnWithExtendedOptions` 拒绝代表工作负载未启动/已清除。若 SDK 在原生进程已创建后才抛错（例如 `MxcProcess` 构造失败），runner 无法获得句柄，仍会按启动失败分类，已运行工作负载的清理只能依赖 SDK 的异步释放；该边界未在真实主机观察到。
@@ -47,6 +48,7 @@
 - **MXC / DSH 升级回归**：MXC SDK `1.3.0` 与 DSH `0.3.0-rc.5` 已基于 `1.2.0`/`rc.3` 基线完成升级验证；DSH `0.4.0-rc.1` 于 2026-12-27 通过完整兼容性回归（PTC worker 夹具改用 `scoped-repl`，并按 `./process` 导出解析 worker 以覆盖 npx 安装布局）。后续 MXC 或 DSH 升级仍需重验主机探测、T1/UI 能力、卷根级联、容器 temp、Job 清理、控制通道合同与全套测试；`0.3.0-rc.1`/`0.3.0-rc.2` 未运行。重验清单见 [DEVELOPMENT.md](DEVELOPMENT.md)，升级记录见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md)。
 - **隔离 headless 回归**：PTC `LOCALAPPDATA` 修复后未重跑隔离 headless；该路径由自动化覆盖，状态见 [TESTING.md](TESTING.md) 第 5 节。
 - **PTY 与其他 backend**：`node-pty`/`wxc-exec` 的 ProcessContainer PTY 路径未使用、未验证；T2/T3（AppContainer BFS / DACL）以及 `wslc`、`isolation_session`、`hyperlight` 等其他 backend 不在支持范围。
+- **arm64 实机验证**：当前没有 arm64 Windows 设备，未在 arm64 上运行真实 MXC 集成、完整测试或 DSH PTC 端到端；仅由单元测试覆盖架构到随包可执行文件的映射、打包哈希与不支持架构的启动前拒绝。arm64 上的 BaseContainer 行为、性能与兼容性仍需实机验证。
 
 ## 相关文档
 

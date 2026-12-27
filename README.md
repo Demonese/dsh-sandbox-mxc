@@ -28,7 +28,7 @@ dsh plugin --profile <profile> add @chuikingshek/dsh-sandbox-mxc
 - **仅支持 BaseContainer T1**：不支持 T2/T3（AppContainer BFS / DACL）或 ProcessContainer 之外的 backend；不降级、不回退、不执行未受限的原始 argv。
 - **DSH 沙箱语义**：支持 `read-only` 与 `workspace-write`；`workspace-write` 下 workspace 与 `additionalWritableRoots` 在进程层生效，`read-only` 忽略额外可写根。
 - **PTC `code run`**：支持 DSH 子进程控制通道（额外继承的 fd 7），控制模式通过容器内 bridge 与 runner 侧 proxy 转发。
-- **平台限制**：bundle 声明仅 `win32`；其他平台跳过本 bundle，内置提供方继续工作。
+- **平台限制**：bundle 声明仅 `win32`；其他平台跳过本 bundle，内置提供方继续工作。Windows 上随包提供 x64 与 arm64 的 `wxc-exec.exe`，按 CPU 架构选择；不支持 32 位 x86（微软未提供构建）或其他架构。
 
 当前实现固定为 ambient 读、allow-all 网络、无插件 Config Schema，并如实报告 `enforcement: partial`；详细边界见 [已知限制](docs/LIMITATIONS.md)。
 
@@ -39,7 +39,7 @@ dsh plugin --profile <profile> add @chuikingshek/dsh-sandbox-mxc
 | DSH | `>=0.3.0-rc.1`（`engines.dsh`） |
 | Node.js | `^24.22.3 \|\| >=26.13.1`（`engines.node`） |
 | MXC | `@microsoft/mxc-sdk@1.3.0`（精确锁定）；仅 BaseContainer T1；可选 NVX runtime 不需要 |
-| 主机 | Windows 11 24H2+（26H2 ≥ `26300.9550`；以运行时探测为准） |
+| 主机 | Windows 11 24H2+（26H2 ≥ `26300.9550`；以运行时探测为准）；CPU 架构 x64 或 arm64（不支持 32 位 x86） |
 
 ## 文档
 

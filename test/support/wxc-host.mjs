@@ -1,16 +1,16 @@
 /**
  * Test-only wxc-exec BaseContainer host detection.
  *
- * Kept independent of `src/base-container.js` so a broken guard cannot cause the
+ * The executable path uses the same CPU-architecture resolver as the plugin
+ * so arm64 hosts probe the arm64 binary. The detection checks remain
+ * independent of `src/base-container.js` so a broken guard cannot cause the
  * integration tests to skip instead of failing. Integration tests skip only
  * when the local machine truly does not offer the supported BaseContainer tier
  * with the approved loopback and default-deny UI capabilities. The required UI
  * field names are duplicated here deliberately.
  */
 import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
-
-const WXC_EXECUTABLE = fileURLToPath(new URL('../../bin/wxc-exec.exe', import.meta.url))
+import { resolveWxcExecutablePath } from '../../src/wxc-exec.js'
 
 const UI_CAPABILITIES = [
   'canBlockClipboardRead',
@@ -29,7 +29,13 @@ export function checkWxcHost() {
   if (process.platform !== 'win32') {
     return { available: false, reason: 'wxc-exec is Windows-only' }
   }
-  const result = spawnSync(WXC_EXECUTABLE, ['--probe'], {
+  let executable
+  try {
+    executable = resolveWxcExecutablePath()
+  } catch (error) {
+    return { available: false, reason: error?.message ?? String(error) }
+  }
+  const result = spawnSync(executable, ['--probe'], {
     encoding: 'utf8',
     timeout: 10000,
     windowsHide: true,

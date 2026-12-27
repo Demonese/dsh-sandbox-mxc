@@ -59,7 +59,7 @@ host 检测位于 `test/support/wxc-host.mjs`。它不导入被测的 `src/base-
 - manifest 声明（`license` 为 MIT 且与 `package-lock.json` 一致，未设置 `private`，`publishConfig.access` 为 `public`，`repository`/`homepage`/`bugs` 指向仓库）、bundle 平台、`engines`、peer/devDependencies 范围；
 - `@microsoft/mxc-sdk` 精确锁定为 `1.3.0`，且 `package-lock.json` 与 manifest 一致；
 - `cordis.patch.yml` 禁用内置 `sandbox` 行并插入 `sandbox-mxc`；
-- 运行时、元数据、必需的文档（`README.md` 与 `docs/` 下各专题文档）与 `LICENSE`（MIT 正文）存在，`docs/`、`README.md`、`LICENSE` 列入打包清单，并检查 README 与 docs 的本地 Markdown 链接可解析；
+- 运行时、元数据、必需的文档（`README.md` 与 `docs/` 下各专题文档）与 `LICENSE`（MIT 正文）存在，`docs/`、`README.md`、`LICENSE` 列入打包清单，并检查 README 与 docs 的本地 Markdown 链接可解析；随包 x64 与 arm64 的 `wxc-exec.exe` 均存在，且各自 SHA-256 与精确锁定的 `@microsoft/mxc-sdk@1.3.0` 二进制一致；
 - `locale/en.json`、`locale/zh.json` 元数据完整；
 - `.gitattributes` 强制 LF；所有仓库文本文件使用 LF，所有 JavaScript 文件通过 `node --check`。
 
@@ -67,7 +67,8 @@ host 检测位于 `test/support/wxc-host.mjs`。它不导入被测的 `src/base-
 
 - `errors` / `win32-command`：错误值归一化为单行、按确定性省略号限长；Windows 命令行序列化覆盖程序路径与参数含空格或引号、空参数、尾随反斜杠、引号前反斜杠、tab/CR/LF、Unicode 代理对、长度上限（按 UTF-16 code unit）、非法 argv/NUL、shell 元字符，且不隐式包 `cmd.exe`。
 - `paths`：完全限定 Windows 路径、Win32 设备命名空间（保留扩展文件系统路径）、卷根识别、普通/扩展/混合大小写 UNC 与本地盘符区分、大小写不敏感比较和边界覆盖、去重（保留首个拼写）、现有目录 canonical 化（拒绝文件/缺失/相对路径，并解析 junction）、盘符枚举。
- - `base-container`：host 支持的 T1 事实、所有 `processcontainer` 条目的 tier 与 loopback capability、10 项 UI 能力、warnings 不阻断、request probe 的每种拒绝（含 fallback、DACL 增强、缺失 API）、异常包装、单行错误，以及实际加载已安装 SDK 并核对所需 BaseContainer 导出。
+- `base-container`：host 支持的 T1 事实、所有 `processcontainer` 条目的 tier 与 loopback capability、10 项 UI 能力、warnings 不阻断、request probe 的每种拒绝（含 fallback、DACL 增强、缺失 API）、异常包装、单行错误，以及实际加载已安装 SDK 并核对所需 BaseContainer 导出。
+- `wxc-exec`：x64/arm64 架构到随包 `wxc-exec.exe` 的路径映射与文件存在性；`ia32`、`arm` 等没有随包构建的架构被拒绝，且默认解析不会回退到 x64；探测与启动在解析架构后才触发，未知架构不会启动进程；同时覆盖配置环境编码、host/request probe 失败详情与当前架构的 host probe。
 - `local-app-data`：Host `LOCALAPPDATA` 大小写不敏感读取、缺失/无效/非目录值忽略、用户目录兜底、`TEMP`/`TMP` 明确不作为 LocalAppData 来源。
 - `runner-policy` / `runner-cli`：payload v1 schema 与 base64url 编解码、模式不变量、卷根写授权与 UNC 拒绝、JSON 大小上限（含编码后可解码但解码结果超限的输入）、未知字段忽略与重复项规范化（workspace 比较大小写不敏感）、可选 `hostLocalAppData` 校验；runner 参数严格解析、空调用方 token 保留、稀疏 argv 拒绝，以及包含 `--policy`/`--` 等 token 的调用方 argv 原样保留。
 - `runner-request`：固定 containment/UI/网络、读写根映射、cwd 补齐（仅未被任何读写根覆盖时）、环境必需名称/空值/特殊字符、Host hint 与用户已知目录兜底且调用方优先、`TEMP`/`TMP` 不参与推导、UNC/设备 cwd、写根物理一致性校验、解析到 UNC 的目录符号链接 cwd 拒绝、控制 marker 下的 bridge 包装。
@@ -198,6 +199,7 @@ host 检测位于 `test/support/wxc-host.mjs`。它不导入被测的 `src/base-
 - DSH Job 超时/取消的自动化端到端：不在 `npm test` 中；目前由手动/headless 实验与直接终止 runner 的自动清理覆盖。
 - 真实 DSH PTC `code run` 端到端：尚未验收；自动化使用真实 MXC + 模拟 DSH 形状的 fd 7，不能替代真实 DSH PTC runtime 的端到端验收。
 - 真实 DSH PTC `code run` 端到端：尚未验收；自动化使用真实 MXC + 模拟 DSH 形状的 fd 7，以及真实 PTC worker + 测试侧宿主协议的中间层用例（第 2 节），两者都不经过 DSH 宿主侧 PTC runtime，不能替代端到端验收。
+- arm64 实机：没有 arm64 Windows 设备，未在 arm64 上运行真实 MXC 集成或完整测试；仅由单元测试验证架构到随包可执行文件的选择，实际 BaseContainer 行为仍需实机验证（见 [LIMITATIONS.md](LIMITATIONS.md) 第 3 节）。
 - 隔离 headless 离线 mock 端到端：前述一次性本地脚本，未纳入仓库与 `npm test`（修复后未重跑，见第 5 节）。
 - 其余验证缺口见 [LIMITATIONS.md](LIMITATIONS.md) 第 3 节。
 

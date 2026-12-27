@@ -73,6 +73,9 @@ npm stage approve <stage-id>
 | `src/control-proxy.js` | runner 侧 MXC pipes ↔ 继承 fd 7 代理、解码、排空与关闭 |
 | `src/local-app-data.js` | 每次 `confine()` 读取 Host `LOCALAPPDATA`，并实现 runner 侧用户已知目录兜底（明确忽略 `TEMP`/`TMP`） |
 | `src/base-container.js` | `assertPlatformSupport`、`assertAvailableBackends`、`assertRequestProbe`（含全部 UI 能力）、SDK 加载、host/request 预检 |
+| `src/wxc-config.js` | runner 的 MXC 请求转换为 `wxc-exec --config-env` 的单次配置 |
+| `src/wxc-exec.js` | 按 `process.arch` 选择随包 x64/arm64 `wxc-exec.exe`；同步 probe、stdio 启动、环境构造与失败诊断 |
+| `src/wxc-failure.js` | 捕获并转发 stderr，识别末行错误信封并归一化 wxc-exec dispatch failure |
 | `src/paths.js` | Windows 完全限定路径、卷根、覆盖判断、去重、盘符枚举、现有目录 canonical 化 |
 | `src/win32-command.js` | Windows 命令行精确序列化与长度/NUL/形状校验 |
 | `src/contract.js` | 127/前缀、denial 签名、runner failure 规则、`partial` |
@@ -82,6 +85,7 @@ npm stage approve <stage-id>
 | `docs/` | 按主题拆分的文档，见下方列表 |
 | `test/` | 清单/行尾、单元、provider、runner 集成测试与支持文件 |
 | `icon.svg` | 插件图标 |
+| `bin/` | 随包执行器：`bin/wxc-exec.exe`（x64）与 `bin/arm64/wxc-exec.exe`（arm64）；上游 MIT 许可见 `bin/wxc-exec.LICENSE.md` |
 | `package.json` | 插件清单：版本、`license`、`engines`、`exports`/`files`、`publishConfig`、`repository`/`homepage`/`bugs`、`scripts`（`test`、`pack:dist`）、`dsh.bundle` 声明与 MXC SDK 依赖 |
 | `LICENSE` | MIT 许可文本 |
 

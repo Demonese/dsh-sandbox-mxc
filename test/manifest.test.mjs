@@ -114,6 +114,7 @@ test('runtime, metadata, and documentation files are present and listed for pack
     'locale/zh.json',
     'icon.svg',
     'bin/wxc-exec.exe',
+    'bin/arm64/wxc-exec.exe',
     'bin/wxc-exec.LICENSE.md',
     'README.md',
     'LICENSE',
@@ -142,20 +143,35 @@ test('runtime, metadata, and documentation files are present and listed for pack
   assert.match(license, /Permission is hereby granted, free of charge/)
   assert.match(license, /THE SOFTWARE IS PROVIDED/)
 
-  // The vendored executor must stay the exact binary from the pinned MXC SDK
-  // release; the upstream MIT notice ships beside it.
-  assert.equal(
-    sha256('bin/wxc-exec.exe'),
-    '99d697f3a29b16432ed6e53b339302acb554cf7750526a9815416e4311bc1bb5',
-    'bin/wxc-exec.exe must match the reviewed @microsoft/mxc-sdk@1.3.0 x64 binary',
-  )
-  const devWxc = join(root, 'node_modules/@microsoft/mxc-sdk/bin/x64/wxc-exec.exe')
-  if (existsSync(devWxc)) {
+  // Each vendored executor must stay the exact binary from the pinned MXC SDK
+  // release; the upstream MIT notice ships beside them.
+  for (const { architecture, packaged, sdk, sha256: expectedSha256 } of [
+    {
+      architecture: 'x64',
+      packaged: 'bin/wxc-exec.exe',
+      sdk: 'node_modules/@microsoft/mxc-sdk/bin/x64/wxc-exec.exe',
+      sha256: '99d697f3a29b16432ed6e53b339302acb554cf7750526a9815416e4311bc1bb5',
+    },
+    {
+      architecture: 'arm64',
+      packaged: 'bin/arm64/wxc-exec.exe',
+      sdk: 'node_modules/@microsoft/mxc-sdk/bin/arm64/wxc-exec.exe',
+      sha256: '328cc9bc9513a4091b0c35c630f698dd021804693589179646d6fe8d5730c912',
+    },
+  ]) {
     assert.equal(
-      sha256('bin/wxc-exec.exe'),
-      sha256('node_modules/@microsoft/mxc-sdk/bin/x64/wxc-exec.exe'),
-      'refresh bin/wxc-exec.exe from the pinned devDependency after an SDK upgrade',
+      sha256(packaged),
+      expectedSha256,
+      `${packaged} must match the reviewed @microsoft/mxc-sdk@1.3.0 ${architecture} binary`,
     )
+    const devWxc = join(root, sdk)
+    if (existsSync(devWxc)) {
+      assert.equal(
+        sha256(packaged),
+        sha256(sdk),
+        `refresh ${packaged} from the pinned devDependency after an SDK upgrade`,
+      )
+    }
   }
   const wxcLicense = readFileSync(join(root, 'bin/wxc-exec.LICENSE.md'), 'utf8')
   assert.match(wxcLicense, /Copyright \(c\) Microsoft Corporation/)
