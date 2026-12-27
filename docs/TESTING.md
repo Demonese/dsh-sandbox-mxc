@@ -44,7 +44,7 @@ node runner.js --policy <base64url-json> -- <argv...>
 
 host 检测位于 `test/support/mxc-host.mjs`。它不导入被测的 `src/t1.js`，独立维护一份 10 项 UI 能力名称，避免校验逻辑出错时集成测试被误跳过。需要 DSH peer 的 `policy` / `provider` / `provider-failure` 用例在 peer 不可用或非 Windows 时同样显式跳过；`runner.test.mjs` 的 PowerShell 用例在找不到 `pwsh.exe` 时额外跳过。
 
-`test/ptc-worker.test.mjs` 另在 DSH 安装无法解析（未设置 `DSH_INSTALL_DIR` 且无法解析 `@deepseek-ai/dsh`），或安装内找不到 `dsh-ptc-runtime-node` 的 `./process` worker 入口时显式跳过；解析到的 worker 包版本与 DSH 安装版本不一致时同样以显式原因跳过（解析会向祖先 `node_modules` 查找，可能命中其它 DSH 版本的 worker）。其中直连基线不需要 MXC。
+`test/ptc-worker.test.mjs` 另在 DSH 安装无法解析（未设置 `DSH_INSTALL_DIR` 且无法解析 `@deepseek-ai/dsh`），或安装内无法定位 `dsh-ptc-runtime-node` 的 worker 入口（依次尝试 `./process` 导出、包 manifest 定位与嵌套 `lib/process.js` 布局）时显式跳过；解析到的 worker 包版本与 DSH 安装版本不一致时同样以显式原因跳过（解析会向祖先 `node_modules` 查找，可能命中其它 DSH 版本的 worker）。其中直连基线不需要 MXC。
 
 注意：在 MXC 沙箱会话内运行不是跳过条件；真实 MXC 集成测试会尝试嵌套启动 MXC 并失败，见第 3 节。
 

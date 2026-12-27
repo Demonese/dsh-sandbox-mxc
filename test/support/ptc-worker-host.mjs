@@ -84,14 +84,21 @@ export function resolvePtcWorkerEntry() {
   const installManifest = readManifest(join(install, 'package.json'))
   const installVersion = typeof installManifest?.version === 'string' ? installManifest.version : undefined
   const candidates = []
+  const require = createRequire(join(install, 'package.json'))
   try {
-    const require = createRequire(join(install, 'package.json'))
     // Resolve through the package's exported worker entry. This also finds
     // hoisted installs such as npx's cache, where the package is not below
     // the DSH package's own node_modules.
     candidates.push(require.resolve(`${PTC_WORKER_PACKAGE}/process`))
   } catch {
-    // Older or partial installs may lack the `./process` export.
+    // Older or partial installs may lack the `./process` export; fall back
+    // to the package manifest, which resolves the same hoisted or nested copy.
+    try {
+      const manifest = require.resolve(`${PTC_WORKER_PACKAGE}/package.json`)
+      candidates.push(join(dirname(manifest), 'lib', 'process.js'))
+    } catch {
+      // The package may not be installed at all.
+    }
   }
   candidates.push(join(install, 'node_modules', '@deepseek-ai', 'dsh-ptc-runtime-node', 'lib', 'process.js'))
   let mismatch
