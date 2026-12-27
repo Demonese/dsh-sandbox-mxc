@@ -1,7 +1,7 @@
 /**
  * Test-only wxc-exec BaseContainer host detection.
  *
- * Kept independent of `src/t1.js` so a broken guard cannot cause the
+ * Kept independent of `src/base-container.js` so a broken guard cannot cause the
  * integration tests to skip instead of failing. Integration tests skip only
  * when the local machine truly does not offer the supported BaseContainer tier
  * with the approved loopback and default-deny UI capabilities. The required UI

@@ -25,7 +25,7 @@ import { errorDetail } from './errors.js'
 import { withHostLocalAppData } from './local-app-data.js'
 import { buildRunnerPolicy } from './policy.js'
 import { POLICY_FLAG, encodeRunnerPolicy } from './runner-policy.js'
-import { preflightBaseContainerHost } from './t1.js'
+import { preflightBaseContainerHost } from './base-container.js'
 import { toWindowsCommandLine } from './win32-command.js'
 
 const runnerPath = fileURLToPath(new URL('../runner.js', import.meta.url))

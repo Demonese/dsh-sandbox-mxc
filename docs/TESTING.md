@@ -42,7 +42,7 @@ node runner.js --policy <base64url-json> -- <argv...>
 - `getPlatformSupport()` 未报告 `isSupported === true`、`availableMethods` 不含 `processcontainer`、`isolationTier` 不是 `base-container`，或 10 项 `uiCapabilities` 未全部为 `true`；
 - `getAvailableBackends()` 没有 `processcontainer` 条目，或任一 `processcontainer` 条目不是 `base-container` / 缺少 `ingressHostLoopbackAllow`。
 
-host 检测位于 `test/support/wxc-host.mjs`。它不导入被测的 `src/t1.js`，独立维护一份 10 项 UI 能力名称，避免校验逻辑出错时集成测试被误跳过。需要 DSH peer 的 `policy` / `provider` / `provider-failure` 用例在 peer 不可用或非 Windows 时同样显式跳过；`runner.test.mjs` 的 PowerShell 用例在找不到 `pwsh.exe` 时额外跳过。
+host 检测位于 `test/support/wxc-host.mjs`。它不导入被测的 `src/base-container.js`，独立维护一份 10 项 UI 能力名称，避免校验逻辑出错时集成测试被误跳过。需要 DSH peer 的 `policy` / `provider` / `provider-failure` 用例在 peer 不可用或非 Windows 时同样显式跳过；`runner.test.mjs` 的 PowerShell 用例在找不到 `pwsh.exe` 时额外跳过。
 
 `test/ptc-worker.test.mjs` 另在 DSH 安装无法解析（未设置 `DSH_INSTALL_DIR` 且无法解析 `@deepseek-ai/dsh`），或安装内无法定位 `dsh-ptc-runtime-node` 的 worker 入口（依次尝试 `./process` 导出、包 manifest 定位与嵌套 `lib/process.js` 布局）时显式跳过；解析到的 worker 包版本与 DSH 安装版本不一致时同样以显式原因跳过（解析会向祖先 `node_modules` 查找，可能命中其它 DSH 版本的 worker）。其中直连基线不需要 MXC。
 
@@ -67,7 +67,7 @@ host 检测位于 `test/support/wxc-host.mjs`。它不导入被测的 `src/t1.js
 
 - `errors` / `win32-command`：错误值归一化为单行、按确定性省略号限长；Windows 命令行序列化覆盖程序路径与参数含空格或引号、空参数、尾随反斜杠、引号前反斜杠、tab/CR/LF、Unicode 代理对、长度上限（按 UTF-16 code unit）、非法 argv/NUL、shell 元字符，且不隐式包 `cmd.exe`。
 - `paths`：完全限定 Windows 路径、Win32 设备命名空间（保留扩展文件系统路径）、卷根识别、普通/扩展/混合大小写 UNC 与本地盘符区分、大小写不敏感比较和边界覆盖、去重（保留首个拼写）、现有目录 canonical 化（拒绝文件/缺失/相对路径，并解析 junction）、盘符枚举。
-- `t1`：host 支持的 T1 事实、所有 `processcontainer` 条目的 tier 与 loopback capability、10 项 UI 能力、warnings 不阻断、request probe 的每种拒绝（含 fallback、DACL 增强、缺失 API）、异常包装、单行错误，以及实际加载已安装 SDK 并核对所需 BaseContainer 导出。
+ - `base-container`：host 支持的 T1 事实、所有 `processcontainer` 条目的 tier 与 loopback capability、10 项 UI 能力、warnings 不阻断、request probe 的每种拒绝（含 fallback、DACL 增强、缺失 API）、异常包装、单行错误，以及实际加载已安装 SDK 并核对所需 BaseContainer 导出。
 - `local-app-data`：Host `LOCALAPPDATA` 大小写不敏感读取、缺失/无效/非目录值忽略、用户目录兜底、`TEMP`/`TMP` 明确不作为 LocalAppData 来源。
 - `runner-policy` / `runner-cli`：payload v1 schema 与 base64url 编解码、模式不变量、卷根写授权与 UNC 拒绝、JSON 大小上限（含编码后可解码但解码结果超限的输入）、未知字段忽略与重复项规范化（workspace 比较大小写不敏感）、可选 `hostLocalAppData` 校验；runner 参数严格解析、空调用方 token 保留、稀疏 argv 拒绝，以及包含 `--policy`/`--` 等 token 的调用方 argv 原样保留。
 - `runner-request`：固定 containment/UI/网络、读写根映射、cwd 补齐（仅未被任何读写根覆盖时）、环境必需名称/空值/特殊字符、Host hint 与用户已知目录兜底且调用方优先、`TEMP`/`TMP` 不参与推导、UNC/设备 cwd、写根物理一致性校验、解析到 UNC 的目录符号链接 cwd 拒绝、控制 marker 下的 bridge 包装。

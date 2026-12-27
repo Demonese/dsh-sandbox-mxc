@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import test from 'node:test'
-import { assertRequestProbe } from '../src/t1.js'
+import { assertRequestProbe } from '../src/base-container.js'
 import {
   WXC_CONFIG_ENV,
   WXC_EXECUTABLE_PATH,

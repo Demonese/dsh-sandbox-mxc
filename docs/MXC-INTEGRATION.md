@@ -26,7 +26,7 @@
 
 ### 2.2 Provider 侧校验
 
-`src/provider.js` + `src/t1.js` 在首次调用时动态加载 SDK，校验失败一律抛 `SandboxUnavailableError`（`SANDBOX_UNAVAILABLE`），不返回 argv，工作负载不启动：
+`src/provider.js` + `src/base-container.js` 在首次调用时动态加载 SDK，校验失败一律抛 `SandboxUnavailableError`（`SANDBOX_UNAVAILABLE`），不返回 argv，工作负载不启动：
 
 - `process.platform === 'win32'`。
 - `getPlatformSupport()`：`isSupported === true`；`availableMethods` 数组包含 `processcontainer`；`isolationTier === 'base-container'`；10 项 `uiCapabilities` 全部严格等于 `true`。

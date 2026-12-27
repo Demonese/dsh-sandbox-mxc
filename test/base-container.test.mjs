@@ -6,7 +6,7 @@ import {
   assertRequestProbe,
   preflightBaseContainerHost,
   probeBaseContainerRequest,
-} from '../src/t1.js'
+} from '../src/base-container.js'
 
 const goodUiCapabilities = () => ({
   canBlockClipboardRead: true,

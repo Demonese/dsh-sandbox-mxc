@@ -101,7 +101,7 @@ test('runtime, metadata, and documentation files are present and listed for pack
     'src/control-proxy.js',
     'src/control-bridge.js',
     'src/local-app-data.js',
-    'src/t1.js',
+    'src/base-container.js',
     'src/wxc-config.js',
     'src/wxc-exec.js',
     'src/wxc-failure.js',

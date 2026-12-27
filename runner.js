@@ -41,7 +41,7 @@ import {
   isSubprocessControlRequested,
   openSubprocessControlChannel,
 } from './src/subprocess-control.js'
-import { probeBaseContainerRequest } from './src/t1.js'
+import { probeBaseContainerRequest } from './src/base-container.js'
 
 /** Set only after wxc-exec has actually spawned. */
 let started = false
