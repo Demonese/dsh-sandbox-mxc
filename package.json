@@ -1,9 +1,16 @@
 {
   "name": "@chuikingshek/dsh-sandbox-mxc",
   "version": "0.1.4",
-  "private": true,
   "description": "DeepSeek Harness sandbox provider and runner that replace the built-in Windows ACL backend with Microsoft Execution Containers (MXC) BaseContainer (T1) confinement.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Demonese/dsh-sandbox-mxc.git"
+  },
+  "homepage": "https://github.com/Demonese/dsh-sandbox-mxc#readme",
+  "bugs": {
+    "url": "https://github.com/Demonese/dsh-sandbox-mxc/issues"
+  },
   "type": "module",
   "main": "./index.js",
   "exports": {
@@ -24,6 +31,9 @@
     "README.md",
     "LICENSE"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "test": "node --test --test-concurrency=1 \"test/*.test.mjs\"",
     "pack:dist": "npm pack --pack-destination dist --cache .npm-cache"

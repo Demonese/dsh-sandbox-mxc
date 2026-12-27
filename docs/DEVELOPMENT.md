@@ -33,6 +33,26 @@ npm run pack:dist
 - 打包使用仓库根目录下的 `.npm-cache/`，不依赖全局 npm cache；`dist/` 与 `.npm-cache/` 均被 `.gitignore` 忽略，不进版本库。
 - 使用仓库内 cache 是为了与全局 cache 隔离：受限终端写入全局 cache 可能失败（曾出现 EPERM），因此脚本固定使用仓库内 cache。
 - 安装 tarball 的命令与 `file:` 依赖说明见 [安装与使用](INSTALLATION.md) 的“从发布包安装”与“升级与回滚”。
+- tarball 仍用于 GitHub Releases 等固定快照分发；npm 发布走下面的暂存流程。
+
+### 发布到 npm
+
+npm 发布使用暂存发布（staged publishing）：先上传暂存版本，再由维护者在 npmjs.com 管理面板完成 2FA 批准（或执行需要 2FA 的 `npm stage approve`）。
+
+```powershell
+npm test
+npm stage publish --access public
+npm stage list
+npm stage view <stage-id>
+# 在 npmjs.com 管理面板完成 2FA 批准，或：
+npm stage approve <stage-id>
+```
+
+- 完整 `npm test` 需要在 MXC 沙箱外执行，见 [测试与验证](TESTING.md)。
+- `npm stage publish` 打包当前目录并上传暂存版本，不需要 2FA；暂存版本在批准前不可安装。它和 `npm publish` 一样遵守 `package.json` 的 `files` 清单，并在 `private` 为 `true` 时拒绝。
+- `npm stage publish` 与 `npm publish` 共享 semver 版本索引，同一版本不能重复暂存；暂存时指定的 tag 之后不可修改，需要改 tag 时先用 `npm stage reject <stage-id>`（需要 2FA）再重新暂存。
+- `npm stage approve`、`npm stage reject` 需要 2FA；`npm stage list`、`npm stage view`、`npm stage download` 不需要。
+- 批准后可按 [安装与使用](INSTALLATION.md) 的“从 npm 安装”安装并验证。
 
 ## 目录结构与模块职责
 
@@ -62,7 +82,7 @@ npm run pack:dist
 | `docs/` | 按主题拆分的文档，见下方列表 |
 | `test/` | 清单/行尾、单元、provider、runner 集成测试与支持文件 |
 | `icon.svg` | 插件图标 |
-| `package.json` | 插件清单：版本、`license`、`engines`、`exports`/`files`、`scripts`（`test`、`pack:dist`）、`dsh.bundle` 声明与 MXC SDK 依赖 |
+| `package.json` | 插件清单：版本、`license`、`engines`、`exports`/`files`、`publishConfig`、`repository`/`homepage`/`bugs`、`scripts`（`test`、`pack:dist`）、`dsh.bundle` 声明与 MXC SDK 依赖 |
 | `LICENSE` | MIT 许可文本 |
 
 仓库现有八份文档：[README](../README.md)（仓库根），以及 `docs/` 下的 [安装与使用](INSTALLATION.md)、[架构与运行流程](ARCHITECTURE.md)、[MXC 接入与实测记录](MXC-INTEGRATION.md)、[设计决策](DECISIONS.md)、[已知限制](LIMITATIONS.md)、[测试与验证](TESTING.md)、[开发与发布](DEVELOPMENT.md)。

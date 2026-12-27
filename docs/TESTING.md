@@ -56,7 +56,7 @@ host 检测位于 `test/support/mxc-host.mjs`。它不导入被测的 `src/t1.js
 
 `test/manifest.test.mjs` 检查（本地文档链接解析并入现有的文档存在性测试）：
 
-- manifest 声明、bundle 平台、`engines`、peer/devDependencies 范围，`license` 为 MIT 且与 `package-lock.json` 一致；
+- manifest 声明（`license` 为 MIT 且与 `package-lock.json` 一致，未设置 `private`，`publishConfig.access` 为 `public`，`repository`/`homepage`/`bugs` 指向仓库）、bundle 平台、`engines`、peer/devDependencies 范围；
 - `@microsoft/mxc-sdk` 精确锁定为 `1.3.0`，且 `package-lock.json` 与 manifest 一致；
 - `cordis.patch.yml` 禁用内置 `sandbox` 行并插入 `sandbox-mxc`；
 - 运行时、元数据、必需的文档（`README.md` 与 `docs/` 下各专题文档）与 `LICENSE`（MIT 正文）存在，`docs/`、`README.md`、`LICENSE` 列入打包清单，并检查 README 与 docs 的本地 Markdown 链接可解析；

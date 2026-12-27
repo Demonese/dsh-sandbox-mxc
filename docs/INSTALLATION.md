@@ -17,6 +17,14 @@ DSH 的 `danger-full-access` 模式不经过本 provider；若意外传入 `conf
 
 ## 安装
 
+### 从 npm 安装
+
+发布到 npm 的版本可以直接安装；省略版本号时使用 `latest`，需要固定版本时追加 `@<version>`：
+
+```powershell
+dsh plugin --profile <profile> add @chuikingshek/dsh-sandbox-mxc
+```
+
 ### 从发布包安装
 
 发布包是固定快照，适合日常使用和可复现验证。`0.1.4` 的发布包名为（由 `npm run pack:dist` 生成，见 [开发与发布](DEVELOPMENT.md)）：
@@ -86,6 +94,7 @@ dsh --profile headless --permission-mode workspace-write --approval-policy never
 
 ## 升级与回滚
 
+- 从 npm 升级：重新执行 `dsh plugin --profile <profile> add @chuikingshek/dsh-sandbox-mxc@<version>`（或 `@latest`）；该版本必须已在 npm 发布。
 - 生成新发布包使用 [开发与发布](DEVELOPMENT.md) 中的打包流程；随后再次执行 `dsh plugin --profile <profile> add '.\dist\chuikingshek-dsh-sandbox-mxc-<version>.tgz'` 安装新快照。
 - 升级后应复测真实 DSH PTC `code run` 端到端（验收状态见 [测试与验证](TESTING.md) 第 7 节）。
 - 需要回滚时，可在停止相关 profile 进程后安装旧的发布包；若不需要该插件，直接移除 bundle 即可恢复内置 `sandbox` 行。

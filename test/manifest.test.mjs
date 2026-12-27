@@ -35,6 +35,14 @@ test('manifest declares the expected DSH bundle, platform, and engine requiremen
   assert.equal(lock.packages[''].version, pkg.version)
   assert.equal(pkg.license, 'MIT')
   assert.equal(lock.packages[''].license, pkg.license)
+  assert.equal(pkg.private, undefined, 'the package must remain publishable')
+  assert.deepEqual(pkg.publishConfig, { access: 'public' })
+  assert.deepEqual(pkg.repository, {
+    type: 'git',
+    url: 'git+https://github.com/Demonese/dsh-sandbox-mxc.git',
+  })
+  assert.equal(pkg.homepage, 'https://github.com/Demonese/dsh-sandbox-mxc#readme')
+  assert.deepEqual(pkg.bugs, { url: 'https://github.com/Demonese/dsh-sandbox-mxc/issues' })
   assert.equal(pkg.type, 'module')
   assert.deepEqual(pkg.engines, {
     node: '^24.22.3 || >=26.13.1',
