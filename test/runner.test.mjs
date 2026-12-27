@@ -270,17 +270,18 @@ test('forwards negative and high 32-bit workload exit codes, noting wxc-exec spe
     )
     assert.equal(result.stdout, '')
     if (exitCode === 0xC0000142) {
-      // wxc-exec recognizes STATUS_DLL_INIT_FAILED as a known launch result
-      // and prints guidance even though it still forwards the code.
+      // The CLI annotates this workload exit with its launch diagnostic, but
+      // only the CLI's own error exit statuses become runner startup failures.
       assert.match(result.stderr, /STATUS_DLL_INIT_FAILED \(0xC0000142\)/u)
       assert.match(result.stderr, /"code":"backend_error"/u)
+      assert.equal(result.stderr.includes('mxc-runner:'), false)
     } else {
       assert.equal(stderrForAssertions(result.stderr), '')
     }
   }
 })
 
-test('reports a workload executable that wxc-exec cannot launch with the CLI failure envelope', {
+test('reports a workload executable that wxc-exec cannot launch as a runner startup failure', {
   skip: windowsSkip || mxcSkip,
 }, async t => {
   const workspace = tempRoot(t)
@@ -289,14 +290,11 @@ test('reports a workload executable that wxc-exec cannot launch with the CLI fai
     cwd: workspace,
     argv: ['C:\\does-not-exist\\mxc-missing-executable.exe'],
   })
-  // wxc-exec starts and creates the sandbox before trying CreateProcessW. The
-  // native launch failure therefore arrives as wxc-exec's own exit status and
-  // JSON error, not as the runner's pre-spawn failure contract.
-  assert.equal(result.code, 4294967295, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`)
+  assert.equal(result.code, 127, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`)
   assert.equal(result.stdout, '')
-  assert.equal(result.stderr.includes('mxc-runner:'), false)
   assert.match(result.stderr, /"code":"backend_error"/u)
   assert.match(result.stderr, /CreateProcessW/u)
+  assert.match(result.stderr, /^mxc-runner: backend_error: /mu)
 })
 
 test('read-only permits ambient reads and container-temp writes while denying workspace and outside writes', {

@@ -35,6 +35,13 @@ test('rejects unsupported stdio modes before spawning', async () => {
   await assert.rejects(() => spawnWxc({}, { stdio: 'invalid' }), /stdio must be 'inherit' or 'pipes'/u)
 })
 
+test('rejects a non-boolean captureStderr option before spawning', async () => {
+  await assert.rejects(
+    () => spawnWxc({}, { stdio: 'inherit', captureStderr: 'yes' }),
+    /captureStderr must be a boolean/u,
+  )
+})
+
 test('surfaces wxc-exec request probe failures with its stderr detail', {
   skip: process.platform !== 'win32' && 'wxc-exec is a Windows executable',
 }, () => {

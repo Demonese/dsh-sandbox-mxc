@@ -4,7 +4,10 @@
  * Keep the provider's runner-failure rules aligned with the exit code and
  * stderr prefix the runner emits when it refuses a profile before starting the
  * workload. The denial signatures and partial-enforcement declaration describe
- * what a BaseContainer invocation can honestly report to DSH consumers.
+ * workload, and with a wxc-exec dispatch failure that the runner normalizes to
+ * the same prefix and exit code. The denial signatures and
+ * partial-enforcement declaration describe what a BaseContainer invocation
+ * can honestly report to DSH consumers.
  */
 
 /** Exit code used when the runner fails before the wrapped command starts. */

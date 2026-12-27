@@ -7,16 +7,19 @@
  * The runner validates the payload, builds a BaseContainer ContainerRequest,
  * probes the concrete request for T1 facts (BaseContainer tier, no DACL
  * augmentation, BaseContainer API and host-loopback support), launches the
- * workload through the bundled `wxc-exec.exe` with inherited stdio, and exits
- * with the workload's exit code. When DSH requests its subprocess control pipe
+ * workload through the bundled `wxc-exec.exe`, and exits with the workload's
+ * exit code. Normal runs inherit stdin and stdout and relay wxc-exec's piped
+ * stderr; stderr is tapped so a dispatch failure can be recognized from the
+ * CLI's final error envelope. When DSH requests its subprocess control pipe
  * (`DSH_SUBPROCESS_CONTROL=pipe`, used by PTC `code run`), the runner wraps the
  * caller in `src/control-bridge.js` inside MXC and proxies the inherited fd 7
  * to the bridge over MXC stdio pipes. The provider owns the host probe; the
  * runner probes the exact launch config again so launch-time changes fail
- * closed. Any failure before Node has spawned wxc-exec uses the runner-failure
- * contract in `src/contract.js` (`mxc-runner: ` prefix, exit 127). Failures
- * after that point never emit that prefix, so DSH does not misclassify a
- * workload as a startup failure.
+ * closed. Any failure before the command actually runs uses the runner-failure
+ * contract in `src/contract.js` (`mxc-runner: ` prefix, exit 127), including a
+ * wxc-exec dispatch failure reported through its final stderr error envelope.
+ * Failures after the command has started never emit that prefix, so DSH does
+ * not misclassify a workload as a startup failure.
  */
 import { RUNNER_FAILURE_EXIT, RUNNER_FAILURE_PREFIX } from './src/contract.js'
 import { runBridgedWorkload } from './src/control-proxy.js'
@@ -27,6 +30,11 @@ import { buildWxcConfig } from './src/wxc-config.js'
 import { spawnWxc } from './src/wxc-exec.js'
 import { decodeRunnerPolicy } from './src/runner-policy.js'
 import {
+  classifyWxcDispatchFailure,
+  createWxcStderrTap,
+  relayWxcStderr,
+} from './src/wxc-failure.js'
+import {
   isSubprocessControlRequested,
   openSubprocessControlChannel,
 } from './src/subprocess-control.js'
@@ -34,6 +42,14 @@ import { probeBaseContainerRequest } from './src/t1.js'
 
 /** Set only after wxc-exec has actually spawned. */
 let started = false
+
+/** wxc-exec reported a dispatch failure rather than a workload exit. */
+class WxcDispatchFailure extends Error {
+  constructor(failure) {
+    super(`${failure.code}: ${failure.message}`)
+    this.name = 'WxcDispatchFailure'
+  }
+}
 
 /** Caller-visible signal values, when a console delivers one to the runner. */
 const FORWARDED_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGBREAK']
@@ -93,16 +109,40 @@ async function run() {
   try {
     handle = await spawnWxc(config, {
       stdio: controlRequested ? 'pipes' : 'inherit',
+      captureStderr: !controlRequested,
     })
     started = true
     processHandle = handle
     if (interrupted) handle.kill()
-    const result = controlRequested
-      ? await runBridgedWorkload({ handle, controlSocket })
-      : await handle.wait()
+    let finalStderrLine
+    let result
+    if (controlRequested) {
+      if (handle.standardError === null || handle.standardError === undefined) {
+        throw new Error('MXC process did not expose the stderr pipe required for control mode')
+      }
+      const tap = createWxcStderrTap()
+      handle.standardError.on('error', error => tap.stream.destroy(error))
+      handle.standardError.pipe(tap.stream)
+      result = await runBridgedWorkload({
+        handle,
+        controlSocket,
+        errorStream: tap.stream,
+      })
+      finalStderrLine = () => tap.finalLine()
+    } else {
+      if (handle.standardError === null || handle.standardError === undefined) {
+        throw new Error('MXC process did not expose the stderr pipe required for launch classification')
+      }
+      const relay = relayWxcStderr(handle.standardError)
+      result = await handle.wait()
+      await relay.done
+      finalStderrLine = () => relay.finalLine()
+    }
     if (result === null || typeof result !== 'object' || !Number.isInteger(result.exitCode)) {
       throw new Error(`MXC workload wait returned an invalid exit code: ${errorDetail(result?.exitCode)}`)
     }
+    const dispatchFailure = classifyWxcDispatchFailure(result.exitCode, finalStderrLine())
+    if (dispatchFailure !== undefined) throw new WxcDispatchFailure(dispatchFailure)
     return result.exitCode
   } finally {
     processHandle = undefined
@@ -127,14 +167,14 @@ run().then(
     process.exitCode = exitCode
   },
   error => {
-    if (started) {
-      // The workload may have run and produced output; only emit a neutral
-      // post-start diagnostic and never the startup-failure prefix/exit code.
-      process.stderr.write(`mxc: workload lifecycle error: ${errorDetail(error)}\n`)
-      process.exitCode = 1
+    if (!started || error instanceof WxcDispatchFailure) {
+      process.stderr.write(`${RUNNER_FAILURE_PREFIX}${errorDetail(error)}\n`)
+      process.exitCode = RUNNER_FAILURE_EXIT
       return
     }
-    process.stderr.write(`${RUNNER_FAILURE_PREFIX}${errorDetail(error)}\n`)
-    process.exitCode = RUNNER_FAILURE_EXIT
+    // The workload may have run and produced output; only emit a neutral
+    // post-start diagnostic and never the startup-failure prefix/exit code.
+    process.stderr.write(`mxc: workload lifecycle error: ${errorDetail(error)}\n`)
+    process.exitCode = 1
   },
 )

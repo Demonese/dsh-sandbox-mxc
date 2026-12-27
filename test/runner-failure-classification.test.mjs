@@ -172,3 +172,52 @@ test('forwards a workload exit 127 without adding the startup-failure signature'
   assert.equal(result.stderr, '')
   assert.deepEqual(events, ['probe', 'spawn', 'wait', 'dispose'])
 })
+
+test('maps a fake wxc-exec dispatch failure envelope to the startup-failure class', { skip }, t => {
+  for (const [mode, code, message, exitCode] of [
+    ['dispatch-envelope', 'backend_error', 'fake launch failed', 127],
+    ['dispatch-policy', 'policy_validation', 'fake policy refused', 127],
+  ]) {
+    const { result, events } = runFake(t, mode)
+    assert.equal(result.status, exitCode)
+    assert.equal(result.stdout, '')
+    assert.match(result.stderr, /"error":\{"code":"(?:backend_error|policy_validation)"/u)
+    assert.match(result.stderr, new RegExp(`^mxc-runner: ${code}: ${message}$`, 'mu'))
+    assert.deepEqual(events, ['probe', 'spawn', 'wait', 'dispose'])
+  }
+})
+
+test('does not classify a final line that is not a complete MXC envelope', { skip }, t => {
+  for (const mode of ['envelope-not-final', 'workload-json-error', 'workload-diagnostic']) {
+    const { result, events } = runFake(t, mode)
+    assert.equal(result.status, mode === 'envelope-not-final'
+      ? 4294967295
+      : mode === 'workload-diagnostic' ? 3221225794 : 7)
+    assert.equal(result.stderr.includes('mxc-runner:'), false)
+    assert.deepEqual(events, ['probe', 'spawn', 'wait', 'dispose'])
+  }
+})
+
+test('does not classify an error envelope on a zero exit', { skip }, t => {
+  const { result, events } = runFake(t, 'envelope-exit-zero')
+  assert.equal(result.status, 0)
+  assert.match(result.stderr, /"code":"backend_error"/u)
+  assert.equal(result.stderr.includes('mxc-runner:'), false)
+  assert.deepEqual(events, ['probe', 'spawn', 'wait', 'dispose'])
+})
+
+test('maps a fake control-mode dispatch failure envelope to the startup-failure class', { skip }, t => {
+  const { result, events } = runFake(
+    t,
+    'dispatch-envelope',
+    ['cmd.exe', '/c', 'exit', '0'],
+    { DSH_SUBPROCESS_CONTROL: 'pipe' },
+    {},
+    true,
+  )
+  assert.equal(result.status, 127)
+  assert.equal(result.stdout, '')
+  assert.match(result.stderr, /^mxc-runner: backend_error: fake launch failed$/mu)
+  assert.match(result.stderr, /"code":"backend_error"/u)
+  assert.deepEqual(events, ['probe', 'spawn', 'wait', 'dispose'])
+})

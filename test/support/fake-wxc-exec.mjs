@@ -7,6 +7,7 @@
  * start); event logging goes to DSH_WXC_FAKE_LOG.
  */
 import { appendFileSync } from 'node:fs'
+import { PassThrough, Readable } from 'node:stream'
 
 const initialBehavior = process.env.DSH_WXC_FAKE ?? 'good'
 
@@ -61,6 +62,28 @@ function behavior() {
   return state().behavior
 }
 
+function fakeStderr(mode) {
+  if (mode === 'dispatch-envelope') {
+    return '\n{"error":{"code":"backend_error","message":"fake launch failed"}}\n'
+  }
+  if (mode === 'dispatch-policy') {
+    return '{"error":{"code":"policy_validation","message":"fake policy refused"}}\n'
+  }
+  if (mode === 'envelope-not-final') {
+    return '{"error":{"code":"backend_error","message":"fake launch failed"}}\ntrailing workload line\n'
+  }
+  if (mode === 'envelope-exit-zero') {
+    return '{"error":{"code":"backend_error","message":"fake launch failed"}}\n'
+  }
+  if (mode === 'workload-json-error') {
+    return '{"error":{"code":"ENOENT","message":"not an MXC error"}}\n'
+  }
+  if (mode === 'workload-diagnostic') {
+    return '\n{"error":{"code":"backend_error","message":"fake workload diagnostic"}}\n'
+  }
+  return ''
+}
+
 function simulateSlowHost(mode) {
   if (mode === 'slow-host' || mode === 'slow-host-unsupported') {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200)
@@ -98,14 +121,14 @@ export function probeWxc(config) {
   return goodProbe()
 }
 
-export async function spawnWxc() {
+export async function spawnWxc(_config, options = {}) {
   log('spawn')
   const mode = behavior()
   if (mode === 'spawn-reject' || mode === 'spawn-async-reject') {
     throw new Error('fake spawn refused\nsecond line')
   }
 
-  process.stdout.write('fake workload started\n')
+  if (!mode.startsWith('dispatch-')) process.stdout.write('fake workload started\n')
   if (mode === 'signal-during-spawn') {
     let resolveWait
     const waiting = new Promise(resolve => {
@@ -115,7 +138,7 @@ export async function spawnWxc() {
     const handle = {
       standardInput: null,
       standardOutput: null,
-      standardError: null,
+      standardError: Readable.from([]),
       wait() {
         log('wait')
         return waiting
@@ -140,15 +163,23 @@ export async function spawnWxc() {
     setImmediate(() => process.emit('SIGINT'))
   }
 
+  const stderr = fakeStderr(mode)
   return {
-    standardInput: null,
-    standardOutput: null,
-    standardError: null,
+    standardInput: new PassThrough(),
+    standardOutput: Readable.from([]),
+    standardError: stderr.length > 0
+      ? Readable.from([Buffer.from(stderr, 'utf8')])
+      : Readable.from([]),
     async wait() {
       log('wait')
       if (mode === 'wait-reject' || mode === 'wait-reject-dispose-throw') {
         throw new Error('fake wait exploded\nsecond line')
       }
+      if (mode === 'dispatch-envelope' || mode === 'envelope-not-final') return { exitCode: 4294967295 }
+      if (mode === 'dispatch-policy') return { exitCode: 1 }
+      if (mode === 'envelope-exit-zero') return { exitCode: 0 }
+      if (mode === 'workload-json-error') return { exitCode: 7 }
+      if (mode === 'workload-diagnostic') return { exitCode: 3221225794 }
       if (mode === 'exit-127') return { exitCode: 127 }
       if (mode === 'dispose-throw') return { exitCode: 7 }
       if (mode === 'wait-invalid') return {}

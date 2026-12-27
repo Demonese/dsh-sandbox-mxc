@@ -45,6 +45,7 @@ function safeKill(handle) {
  *
  * @param {object} input
  * @param {{ standardInput: import('node:stream').Writable | null, standardOutput: import('node:stream').Readable | null, standardError: import('node:stream').Readable | null, wait: () => Promise<{exitCode: number}>, kill: () => void }} input.handle
+ * @param {import('node:stream').Readable} [input.errorStream] - stream carrying bridge stderr frames; defaults to `handle.standardError`.
  * @param {import('node:net').Socket} input.controlSocket
  * @param {import('node:stream').Writable} [input.stdout]
  * @param {import('node:stream').Writable} [input.stderr]
@@ -53,12 +54,13 @@ function safeKill(handle) {
 export async function runBridgedWorkload({
   handle,
   controlSocket,
+  errorStream = handle.standardError,
   stdout = process.stdout,
   stderr = process.stderr,
 }) {
   const input = handle.standardInput
   const output = handle.standardOutput
-  const errors = handle.standardError
+  const errors = errorStream
   if (input === null || input === undefined || output === null || output === undefined || errors === null || errors === undefined) {
     try {
       controlSocket.destroy()

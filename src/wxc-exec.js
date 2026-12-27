@@ -4,8 +4,9 @@
  * The binary is shipped in `bin/` and is independent of `@microsoft/mxc-sdk`
  * at runtime. Probes use `--probe`; workloads receive their exact one-shot
  * config through `MXC_CONFIG_BASE64` and `--config-env`, keeping the config out
- * of the process command line. The workload inherits stdio for normal runs or
- * receives pipes for DSH's subprocess-control bridge.
+ * of the process command line. Normal runs inherit stdin and stdout; stderr
+ * is piped (and relayed by the caller) so the runner can inspect wxc-exec's
+ * final error envelope. Control runs receive pipes for all three streams.
  */
 import { spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -102,18 +103,26 @@ export function probeWxc(config) {
  * runner and control proxy use.
  *
  * @param {Record<string, unknown>} config - one-shot config.
- * @param {{ stdio?: 'inherit' | 'pipes' }} [options] - stdio mode.
+ * @param {{ stdio?: 'inherit' | 'pipes', captureStderr?: boolean }} [options] - stdio mode;
+ *   `captureStderr` additionally pipes stderr when `stdio` is `'inherit'`.
  * @returns {Promise<{ standardInput: import('node:stream').Writable | null, standardOutput: import('node:stream').Readable | null, standardError: import('node:stream').Readable | null, wait: () => Promise<{ exitCode: number, signal: NodeJS.Signals | null }>, kill: () => void, dispose: () => void }>} process handle.
  * @throws {Error} when Node cannot spawn the executable.
  */
-export async function spawnWxc(config, { stdio = 'pipes' } = {}) {
+export async function spawnWxc(config, { stdio = 'pipes', captureStderr = false } = {}) {
   if (stdio !== 'inherit' && stdio !== 'pipes') {
     throw new TypeError("stdio must be 'inherit' or 'pipes'")
+  }
+  if (typeof captureStderr !== 'boolean') {
+    throw new TypeError('captureStderr must be a boolean')
   }
   const child = spawn(WXC_EXECUTABLE_PATH, ['--config-env'], {
     env: buildWxcEnvironment(config),
     // The SDK calls this mode 'pipes'; Node's spawn option is 'pipe'.
-    stdio: stdio === 'inherit' ? 'inherit' : 'pipe',
+    stdio: stdio === 'pipes'
+      ? 'pipe'
+      : captureStderr
+        ? ['inherit', 'inherit', 'pipe']
+        : 'inherit',
     windowsHide: true,
   })
   const exited = new Promise(resolve => {
