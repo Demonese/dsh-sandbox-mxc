@@ -40,6 +40,23 @@ test('tracks an unterminated final line and ignores over-long lines', () => {
   assert.equal(onlyOverflow.finalLine(), undefined)
 })
 
+test('does not reuse an earlier envelope after an over-long final line', () => {
+  for (const ending of ['', '\n']) {
+    const tracker = createWxcStderrLineTracker(128)
+    tracker.push(`${envelope}\n`)
+    tracker.push(`${'y'.repeat(129)}${ending}`)
+    tracker.end()
+    assert.equal(tracker.finalLine(), undefined, `over-long line ending ${JSON.stringify(ending)}`)
+    assert.equal(classifyWxcDispatchFailure(1, tracker.finalLine()), undefined)
+  }
+
+  const whitespaceOnlyOverflow = createWxcStderrLineTracker(128)
+  whitespaceOnlyOverflow.push(`${envelope}\n`)
+  whitespaceOnlyOverflow.push(`${' '.repeat(129)}\n`)
+  whitespaceOnlyOverflow.end()
+  assert.equal(whitespaceOnlyOverflow.finalLine(), envelope)
+})
+
 test('parses a complete MXC error envelope and rejects other lines', () => {
   assert.deepEqual(parseWxcDispatchFailure(` ${envelope} `), {
     code: 'backend_error',

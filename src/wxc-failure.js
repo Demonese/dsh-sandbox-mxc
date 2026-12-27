@@ -59,10 +59,13 @@ export function createWxcStderrLineTracker(maxChars = MAX_WXC_STDERR_LINE_CHARS)
   const decoder = new StringDecoder('utf8')
   let current = ''
   let currentOverflow = false
+  let currentHasContent = false
   let lastNonEmpty
 
   const append = text => {
-    if (currentOverflow || text.length === 0) return
+    if (text.length === 0) return
+    if (!currentHasContent && /\S/u.test(text)) currentHasContent = true
+    if (currentOverflow) return
     if (current.length + text.length > maxChars) {
       current = ''
       currentOverflow = true
@@ -75,9 +78,13 @@ export function createWxcStderrLineTracker(maxChars = MAX_WXC_STDERR_LINE_CHARS)
     if (!currentOverflow) {
       const line = current.trim()
       if (line.length > 0) lastNonEmpty = line
+    } else if (currentHasContent) {
+      // The over-long final line supersedes whatever came before it.
+      lastNonEmpty = undefined
     }
     current = ''
     currentOverflow = false
+    currentHasContent = false
   }
 
   const pushText = text => {
