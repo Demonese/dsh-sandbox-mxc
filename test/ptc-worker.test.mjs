@@ -8,6 +8,10 @@
  * run` worker: the first spawns the worker directly and is the baseline for
  * the harness, the second runs it inside MXC through the runner, the
  * in-container bridge, and the proxy, which is the layer this plugin owns.
+ * Each program runs in its own worker process and the process is closed
+ * after its run, matching the real host's temporary-process lifecycle: a
+ * `code run` worker has no retained-state owner, and the host terminates
+ * the worker after every run.
  * Neither test uses the DSH host process or a model key, so neither replaces
  * a real `code run` acceptance.
  *
@@ -298,41 +302,72 @@ async function runProgram(session, cwd, code, namespaces = []) {
 }
 
 /**
- * Run the two shared programs and assert what both hosts must observe.
+ * Run the two shared programs, each in its own worker process, and assert
+ * what both hosts must observe.
  *
- * @param {ReturnType<typeof startSession>} session - session that owns the worker.
- * @param {string} cwd - directory the worker changes into.
- * @returns {Promise<any>} the workload report, for host-specific checks.
+ * This mirrors the real host's temporary-process lifecycle: a `code run`
+ * worker has no retained-state owner, so the host runs one program and
+ * terminates the worker after it; only a retained-state owner keeps a
+ * process alive across runs. Closing the session between the programs
+ * gives the second program a fresh scope chain, and the per-session
+ * bookkeeping (logs, binding invocations) is asserted per program.
+ *
+ * @param {object} spec - session arguments besides `cwd`: argv, env, invoke.
+ * @param {string} cwd - working directory of each session and of each program.
+ * @param {(session: ReturnType<typeof startSession>) => void} [verifySession] -
+ *   checks per session after its clean exit, before cleanup.
+ * @returns {Promise<any>} the workload completion value, for host-specific checks.
  */
-async function runSharedPrograms(session, cwd) {
-  assert.equal(
-    await step('worker readiness', session.host.ready.promise, session),
-    PTC_PROTOCOL_VERSION,
-    session.diagnostic(),
-  )
+async function runSharedProgramsPerProcess(spec, cwd, verifySession) {
+  const identitySession = startSession({ ...spec, cwd })
+  try {
+    assert.equal(
+      await step('worker readiness', identitySession.host.ready.promise, identitySession),
+      PTC_PROTOCOL_VERSION,
+      identitySession.diagnostic(),
+    )
+    const identity = await runProgram(identitySession, cwd, PROGRAM_IDENTITY)
+    assert.equal(identity.sum, 2)
+    assert.equal(identity.cwd, cwd)
+    assert.equal(identity.node, process.version)
+    // One program per process: nothing else may have run in this worker.
+    assert.deepEqual(identitySession.host.logs, [], identitySession.diagnostic())
+    assert.deepEqual(identitySession.host.invocations, [], identitySession.diagnostic())
+    await finishSession(identitySession)
+    verifySession?.(identitySession)
+  } finally {
+    await identitySession.cleanup()
+  }
 
-  const identity = await runProgram(session, cwd, PROGRAM_IDENTITY)
-  assert.equal(identity.sum, 2)
-  assert.equal(identity.cwd, cwd)
-  assert.equal(identity.node, process.version)
-
-  const workload = await runProgram(session, cwd, PROGRAM_WORKLOAD, [
-    { global: 'tools', names: ['echo'] },
-  ])
-  assert.equal(workload.written, 'written by the real PTC worker')
-  assert.equal(readFileSync(join(cwd, WORKLOAD_FILE), 'utf8'), 'written by the real PTC worker')
-  assert.equal(workload.ambient, 'ambient content')
-  assert.equal(workload.echoedLength, LARGE_PAYLOAD_BYTES)
-  assert.equal(workload.echoedDigest, sha256('x'.repeat(LARGE_PAYLOAD_BYTES)))
-  assert.equal(workload.payload.length, LARGE_PAYLOAD_BYTES)
-  assert.equal(sha256(workload.payload), sha256('y'.repeat(LARGE_PAYLOAD_BYTES)))
-  assert.deepEqual(session.host.logs, ['ptc worker log line\n'])
-  assert.deepEqual(session.host.invocations, [
-    { global: 'tools', name: 'echo', args: { size: LARGE_PAYLOAD_BYTES } },
-  ])
-  assert.equal(session.host.outputLimitCount, 0)
-  assert.deepEqual(session.host.images, [])
-  return workload
+  const workloadSession = startSession({ ...spec, cwd })
+  try {
+    assert.equal(
+      await step('worker readiness', workloadSession.host.ready.promise, workloadSession),
+      PTC_PROTOCOL_VERSION,
+      workloadSession.diagnostic(),
+    )
+    const workload = await runProgram(workloadSession, cwd, PROGRAM_WORKLOAD, [
+      { global: 'tools', names: ['echo'] },
+    ])
+    assert.equal(workload.written, 'written by the real PTC worker')
+    assert.equal(readFileSync(join(cwd, WORKLOAD_FILE), 'utf8'), 'written by the real PTC worker')
+    assert.equal(workload.ambient, 'ambient content')
+    assert.equal(workload.echoedLength, LARGE_PAYLOAD_BYTES)
+    assert.equal(workload.echoedDigest, sha256('x'.repeat(LARGE_PAYLOAD_BYTES)))
+    assert.equal(workload.payload.length, LARGE_PAYLOAD_BYTES)
+    assert.equal(sha256(workload.payload), sha256('y'.repeat(LARGE_PAYLOAD_BYTES)))
+    assert.deepEqual(workloadSession.host.logs, ['ptc worker log line\n'])
+    assert.deepEqual(workloadSession.host.invocations, [
+      { global: 'tools', name: 'echo', args: { size: LARGE_PAYLOAD_BYTES } },
+    ])
+    assert.equal(workloadSession.host.outputLimitCount, 0)
+    assert.deepEqual(workloadSession.host.images, [])
+    await finishSession(workloadSession)
+    verifySession?.(workloadSession)
+    return workload
+  } finally {
+    await workloadSession.cleanup()
+  }
 }
 
 /**
@@ -370,25 +405,17 @@ test('runs the real DSH PTC worker with the PTC startup environment outside MXC'
 }, async t => {
   const root = tempRoot(t, 'dsh-mxc-ptc-direct-')
   const outside = outsideDir(root)
-  const session = startSession({
+  const workload = await runSharedProgramsPerProcess({
     argv: buildPtcWorkerArgv(worker.path, WORKER_MAX_MESSAGE_BYTES),
-    cwd: root,
     env: { ...ptcMinimalEnvironment(), DSH_SUBPROCESS_CONTROL: 'pipe' },
     invoke: (global, name, args) => {
       assert.deepEqual([global, name], ['tools', 'echo'])
       return { text: 'x'.repeat(args.size), outsideDir: outside }
     },
-  })
-  try {
-    const workload = await runSharedPrograms(session, root)
-    // Without a sandbox the program may write next to its working directory.
-    assert.equal(workload.outside, 'written')
-    assert.equal(existsSync(join(outside, OUTSIDE_FILE)), true)
-
-    await finishSession(session)
-  } finally {
-    await session.cleanup()
-  }
+  }, root)
+  // Without a sandbox the program may write next to its working directory.
+  assert.equal(workload.outside, 'written')
+  assert.equal(existsSync(join(outside, OUTSIDE_FILE)), true)
 })
 
 test('runs the real DSH PTC worker inside MXC through the bridged control channel', {
@@ -408,7 +435,7 @@ test('runs the real DSH PTC worker inside MXC through the bridged control channe
     readonlyPaths: dedupeWindowsPaths(enumerateExistingDriveRoots()),
     hostLocalAppData: hostLocal,
   }
-  const session = startSession({
+  const workload = await runSharedProgramsPerProcess({
     argv: [
       process.execPath,
       runner,
@@ -417,27 +444,20 @@ test('runs the real DSH PTC worker inside MXC through the bridged control channe
       '--',
       ...buildPtcWorkerArgv(worker.path, WORKER_MAX_MESSAGE_BYTES),
     ],
-    cwd: workspace,
     env: { ...ptcMinimalEnvironment(), DSH_SUBPROCESS_CONTROL: 'pipe' },
     invoke: (global, name, args) => {
       assert.deepEqual([global, name], ['tools', 'echo'])
       return { text: 'x'.repeat(args.size), outsideDir: outside }
     },
-  })
-  try {
-    const workload = await runSharedPrograms(session, workspace)
-    // The container grants the workspace only, so the outside write is denied.
-    assert.notEqual(workload.outside, 'written', session.diagnostic())
-    assert.equal(existsSync(join(outside, OUTSIDE_FILE)), false)
-
-    await finishSession(session)
-    assert.deepEqual(session.controlErrors, [])
+  }, workspace, session => {
+    assert.deepEqual(session.controlErrors, [], session.diagnostic())
     assert.doesNotMatch(
       session.stderr(),
       /mxc-(?:runner|control-bridge|control-proxy): /u,
       session.diagnostic(),
     )
-  } finally {
-    await session.cleanup()
-  }
+  })
+  // The container grants the workspace only, so the outside write is denied.
+  assert.notEqual(workload.outside, 'written')
+  assert.equal(existsSync(join(outside, OUTSIDE_FILE)), false)
 })

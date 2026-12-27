@@ -93,7 +93,8 @@ host 检测位于 `test/support/mxc-host.mjs`。它不导入被测的 `src/t1.js
 
 - 程序格式为 `scoped-repl`（DSH `0.4.0-rc.1` 移除其他执行模式、只接受该格式，DSH `0.3.0-rc.5` 也支持）；每个程序以最后一个非空顶层表达式语句作为完成值（对象字面量需加括号），不使用顶层 `return`；前面的语句必须显式以分号结尾，否则以 `(` 开头的末行会按 JavaScript 规则并入上一条语句，程序随之失去完成值。该夹具已在 `0.3.0-rc.5` 与 `0.4.0-rc.1` 上验证。
 - 直连基线（不需要 MXC）：按 DSH 宿主给 `code run` worker 的启动环境（只保留 `PATH`/`PATHEXT`/`SystemRoot`/`WINDIR`/`TEMP`/`TMP`）与 argv 形状（heap flag、`--experimental-vm-modules`、worker 路径、消息上限）直接启动 worker，用于区分宿主夹具问题与插件问题。
-- 真实 MXC 中间层（需要真实 MXC）：同一 worker 经 runner → 容器内 bridge → runner 侧 proxy 运行，policy 为 `workspace-write` 加 Host `LOCALAPPDATA` hint。
+- 真实 MXC 中间层（需要真实 MXC）：与直连相同的 worker 形状经 runner（每个程序各一次完整启动） → 容器内 bridge → runner 侧 proxy 运行，policy 为 `workspace-write` 加 Host `LOCALAPPDATA` hint。
+- 生命周期：每个程序在独立的 worker 进程中运行，程序结束后关闭该进程——真实宿主对无 owner 的临时进程就是每运行一个进程、运行后终止（状态隔离来自进程生命周期，`retainsState` 只是评估结束后在途调用的处置标志，不是隔离开关）；identity 会话额外断言无程序日志与绑定调用。
 - 两者共同断言：worker 宣告 `ready`；`run` 完成值（cwd、Node 版本）；程序日志以 `log` 事件到达；绑定调用 `invoke` 往返；宿主 → worker 与 worker → 宿主各 1 MiB 消息（sha256 校验）；程序内 `import('node:fs')` 读写工作目录并读取工作目录外的 ambient 文件；关闭控制通道后退出码 0，runner stdout 为空。
 - 中间层额外断言：工作目录外的写入被容器拒绝且宿主侧看不到该文件（直连时写入成功）；runner stderr 不含 `mxc-runner:` / `mxc-control-bridge:` / `mxc-control-proxy:` 诊断；控制 socket 无错误。
 - 不覆盖：DSH 宿主侧 PTC runtime 的启动链（真实 `ctx.sandbox.confine()` 与 `ctx.subprocess.spawn()`、DSH 私有 runner 的 Job 与 fd 7 句柄继承、DSH 侧超时/取消、打包版 embedded 启动）；这些仍属第 7 节的真实 `code run` 端到端。
