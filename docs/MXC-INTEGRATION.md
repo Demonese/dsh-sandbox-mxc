@@ -2,7 +2,7 @@
 
 本文只记录与 Microsoft Execution Containers（MXC）直接相关的事实：BaseContainer（T1）判定与 fail-closed、MXC 1.2.0 实测行为、DSH → MXC 请求字段与约束、1.2.0 → 1.3.0 升级记录及调研来源。DSH 模式到读写根的规范映射见 [ARCHITECTURE.md](ARCHITECTURE.md) 的“策略映射与 runner payload”；安装与使用见 [README.md](../README.md) 与 [INSTALLATION.md](INSTALLATION.md)；决策记录见 [DECISIONS.md](DECISIONS.md)；安全限制与验证缺口见 [LIMITATIONS.md](LIMITATIONS.md)；测试分类、结果与覆盖率见 [TESTING.md](TESTING.md)；模块职责、打包与升级重验清单见 [DEVELOPMENT.md](DEVELOPMENT.md)。本文不重复这些内容。
 
-> **当前状态：** 仓库版本 `0.1.3`，依赖精确锁定 `@microsoft/mxc-sdk@1.3.0`；测试基线见 [TESTING.md](TESTING.md)，验证缺口见 [LIMITATIONS.md](LIMITATIONS.md)。
+> **当前状态：** 仓库版本 `0.1.4`，依赖精确锁定 `@microsoft/mxc-sdk@1.3.0`；测试基线见 [TESTING.md](TESTING.md)，验证缺口见 [LIMITATIONS.md](LIMITATIONS.md)。
 
 ## 1. 验证对象与口径
 

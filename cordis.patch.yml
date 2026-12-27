@@ -9,4 +9,4 @@
 
 - insert:
     - id: sandbox-mxc
-      name: '@local/dsh-sandbox-mxc'
+      name: '@chuikingshek/dsh-sandbox-mxc'

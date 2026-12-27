@@ -1,6 +1,6 @@
 # 架构与运行流程
 
-本文面向维护者，说明 `@local/dsh-sandbox-mxc` 的目标边界、DSH seam 接入、策略映射（本文是该主题的规范来源）、runner 执行、DSH 子进程控制通道与生命周期模型。范围只覆盖 `ctx.sandbox` seam；`sandbox-policy`、`pwsh-sandbox`、`fs-sandbox` 等消费者保持原样。当前插件版本 `0.1.3`，MXC SDK `1.3.0`；验证记录见 [TESTING.md](TESTING.md)，版本与发布流程见 [DEVELOPMENT.md](DEVELOPMENT.md)。相关文档清单见文末。
+本文面向维护者，说明 `@chuikingshek/dsh-sandbox-mxc` 的目标边界、DSH seam 接入、策略映射（本文是该主题的规范来源）、runner 执行、DSH 子进程控制通道与生命周期模型。范围只覆盖 `ctx.sandbox` seam；`sandbox-policy`、`pwsh-sandbox`、`fs-sandbox` 等消费者保持原样。当前插件版本 `0.1.4`，MXC SDK `1.3.0`；验证记录见 [TESTING.md](TESTING.md)，版本与发布流程见 [DEVELOPMENT.md](DEVELOPMENT.md)。相关文档清单见文末。
 
 ## 1. 目标与边界
 
@@ -8,7 +8,7 @@
 
 | 项 | 约定 |
 | --- | --- |
-| 包 | `@local/dsh-sandbox-mxc` |
+| 包 | `@chuikingshek/dsh-sandbox-mxc` |
 | Bundle | `cordis.patch.yml`；`dsh.bundle.platforms: ["win32"]` |
 | 版本与环境 | DSH / Node.js / MXC SDK / 主机要求见 [README](../README.md) 与 [INSTALLATION.md](INSTALLATION.md)；仅 Windows（`win32`），是否可用以运行时 host T1 探测为准 |
 | 隔离档 | 仅 ProcessContainer + BaseContainer（T1）；不支持 T2/T3（AppContainer BFS / DACL）以及 ProcessContainer 之外的 backend |
@@ -31,7 +31,7 @@ DSH base 中与 sandbox seam 相关的行为：`sandbox`（`@deepseek-ai/dsh-san
 
 - insert:
     - id: sandbox-mxc
-      name: '@local/dsh-sandbox-mxc'
+      name: '@chuikingshek/dsh-sandbox-mxc'
 ```
 
 原因与约束：

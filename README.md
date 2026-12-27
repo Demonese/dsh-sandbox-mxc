@@ -2,7 +2,7 @@
 
 用 Microsoft Execution Containers（MXC）**BaseContainer（T1）**替换 DeepSeek Harness（DSH）在 Windows 上的内置沙箱提供方（`windows-acl`）。受限命令通过 MXC ProcessContainer 启动；不满足 T1 条件时一律 fail closed，不回退到未受限执行或其他 backend。
 
-当前版本：`0.1.3`（`@microsoft/mxc-sdk@1.3.0`）。
+当前版本：`0.1.4`（`@microsoft/mxc-sdk@1.3.0`）。
 
 ## 功能
 
@@ -28,7 +28,7 @@
 在仓库根目录执行（固定快照安装）：
 
 ```powershell
-dsh plugin --profile <profile> add '.\dist\local-dsh-sandbox-mxc-0.1.3.tgz'
+dsh plugin --profile <profile> add '.\dist\chuikingshek-dsh-sandbox-mxc-0.1.4.tgz'
 ```
 
 也可以在隔离的 `DSH_HOME` 中链接本仓库进行验证，或升级/卸载已有安装；完整步骤、目标 profile 的影响和打包产物说明见 [安装与使用](docs/INSTALLATION.md)。

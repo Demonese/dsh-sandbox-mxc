@@ -1,6 +1,6 @@
 # 安装与使用
 
-本文介绍 `dsh-sandbox-mxc` 的环境要求、安装、隔离验证、使用、升级与卸载。当前文档对应插件 `0.1.3`（MXC SDK `1.3.0`）。
+本文介绍 `@chuikingshek/dsh-sandbox-mxc` 的环境要求、安装、隔离验证、使用、升级与卸载。当前文档对应插件 `0.1.4`（MXC SDK `1.3.0`）。
 
 相关文档：[README](../README.md)、[架构与运行流程](ARCHITECTURE.md)、[MXC 接入与实测记录](MXC-INTEGRATION.md)、[设计决策](DECISIONS.md)、[已知限制](LIMITATIONS.md)、[测试与验证](TESTING.md)、[开发与发布](DEVELOPMENT.md)。
 
@@ -19,16 +19,16 @@ DSH 的 `danger-full-access` 模式不经过本 provider；若意外传入 `conf
 
 ### 从发布包安装
 
-发布包是固定快照，适合日常使用和可复现验证。`0.1.3` 的发布包名为（由 `npm run pack:dist` 生成，见 [开发与发布](DEVELOPMENT.md)）：
+发布包是固定快照，适合日常使用和可复现验证。`0.1.4` 的发布包名为（由 `npm run pack:dist` 生成，见 [开发与发布](DEVELOPMENT.md)）：
 
 ```text
-dist/local-dsh-sandbox-mxc-0.1.3.tgz
+dist/chuikingshek-dsh-sandbox-mxc-0.1.4.tgz
 ```
 
 在仓库根目录安装到指定 profile：
 
 ```powershell
-dsh plugin --profile <profile> add '.\dist\local-dsh-sandbox-mxc-0.1.3.tgz'
+dsh plugin --profile <profile> add '.\dist\chuikingshek-dsh-sandbox-mxc-0.1.4.tgz'
 ```
 
 `dsh plugin --profile <profile> <args...>` 会把参数转发给该 profile 目录中的 pnpm；tarball 安装会记录为 `file:` 依赖。安装后应复测真实 DSH PTC `code run` 端到端（验收状态见 [测试与验证](TESTING.md) 第 7 节）。
@@ -86,7 +86,7 @@ dsh --profile headless --permission-mode workspace-write --approval-policy never
 
 ## 升级与回滚
 
-- 生成新发布包使用 [开发与发布](DEVELOPMENT.md) 中的打包流程；随后再次执行 `dsh plugin --profile <profile> add '.\dist\local-dsh-sandbox-mxc-<version>.tgz'` 安装新快照。
+- 生成新发布包使用 [开发与发布](DEVELOPMENT.md) 中的打包流程；随后再次执行 `dsh plugin --profile <profile> add '.\dist\chuikingshek-dsh-sandbox-mxc-<version>.tgz'` 安装新快照。
 - 升级后应复测真实 DSH PTC `code run` 端到端（验收状态见 [测试与验证](TESTING.md) 第 7 节）。
 - 需要回滚时，可在停止相关 profile 进程后安装旧的发布包；若不需要该插件，直接移除 bundle 即可恢复内置 `sandbox` 行。
 
@@ -95,7 +95,7 @@ dsh --profile headless --permission-mode workspace-write --approval-policy never
 先停止使用该 profile 的进程，然后执行：
 
 ```powershell
-dsh plugin --profile <profile> remove @local/dsh-sandbox-mxc
+dsh plugin --profile <profile> remove @chuikingshek/dsh-sandbox-mxc
 ```
 
 移除后内置 `sandbox` 行恢复（`windows-acl` 重新成为 Windows 上的提供方）。安装前请确认该 profile 能接受 [已知限制](LIMITATIONS.md)。

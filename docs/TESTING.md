@@ -1,6 +1,6 @@
 # 测试与验证
 
-当前版本为 `0.1.3`（`@microsoft/mxc-sdk@1.3.0`）。本文记录测试命令、自动化覆盖、结果基线、覆盖率、隔离 headless 端到端、超时/取消/清理实验，以及仍需手工核对的项目。第 3–6 节的结果与数字是特定环境下的验证记录（快照），不是环境无关的事实；换机器或换版本后需重跑。安全/语义限制与验证缺口见 [LIMITATIONS.md](LIMITATIONS.md)；实现与实测依据见 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [MXC-INTEGRATION.md](MXC-INTEGRATION.md)。
+当前版本为 `0.1.4`（`@microsoft/mxc-sdk@1.3.0`）。本文记录测试命令、自动化覆盖、结果基线、覆盖率、隔离 headless 端到端、超时/取消/清理实验，以及仍需手工核对的项目。第 3–6 节的结果与数字是特定环境下的验证记录（快照），不是环境无关的事实；换机器或换版本后需重跑。安全/语义限制与验证缺口见 [LIMITATIONS.md](LIMITATIONS.md)；实现与实测依据见 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [MXC-INTEGRATION.md](MXC-INTEGRATION.md)。
 
 ## 1. 测试命令
 

@@ -8,6 +8,7 @@ import test from 'node:test'
 const root = fileURLToPath(new URL('..', import.meta.url))
 const readJson = path => JSON.parse(readFileSync(join(root, path), 'utf8'))
 const pkg = readJson('package.json')
+const lock = readJson('package-lock.json')
 
 /** List repository files without descending into `.git` or `node_modules`. */
 function listFiles(dir, files = []) {
@@ -27,7 +28,11 @@ const textExtensions = new Set(['.editorconfig', '.gitattributes', '.gitignore',
 const textFiles = files.filter(file => textExtensions.has(extname(file)) || ['.gitattributes', '.gitignore', '.editorconfig'].includes(basename(file)))
 
 test('manifest declares the expected DSH bundle, platform, and engine requirements', () => {
-  assert.equal(pkg.name, '@local/dsh-sandbox-mxc')
+  assert.equal(pkg.name, '@chuikingshek/dsh-sandbox-mxc')
+  assert.equal(lock.name, pkg.name)
+  assert.equal(lock.version, pkg.version)
+  assert.equal(lock.packages[''].name, pkg.name)
+  assert.equal(lock.packages[''].version, pkg.version)
   assert.equal(pkg.type, 'module')
   assert.deepEqual(pkg.engines, {
     node: '^24.22.3 || >=26.13.1',
@@ -50,7 +55,6 @@ test('manifest declares the expected DSH bundle, platform, and engine requiremen
 
 test('manifest pins the researched MXC SDK version and lockfile agrees', () => {
   assert.equal(pkg.dependencies?.['@microsoft/mxc-sdk'], '1.3.0')
-  const lock = readJson('package-lock.json')
   assert.equal(lock.lockfileVersion, 3)
   assert.equal(lock.packages[''].dependencies?.['@microsoft/mxc-sdk'], '1.3.0')
   assert.equal(lock.packages['node_modules/@microsoft/mxc-sdk']?.version, '1.3.0')
@@ -59,7 +63,7 @@ test('manifest pins the researched MXC SDK version and lockfile agrees', () => {
 test('the bundle patch disables the stock sandbox row and inserts the MXC provider', () => {
   const patch = readFileSync(join(root, 'cordis.patch.yml'), 'utf8')
   assert.match(patch, /- id: sandbox\n\s+disabled: true/)
-  assert.match(patch, /- id: sandbox-mxc\n\s+name: '@local\/dsh-sandbox-mxc'/)
+  assert.match(patch, /- id: sandbox-mxc\n\s+name: '@chuikingshek\/dsh-sandbox-mxc'/)
   assert.equal(patch.includes('@deepseek-ai/dsh-sandbox-local'), false, 'the patch must not re-declare the stock provider row')
 })
 

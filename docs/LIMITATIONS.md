@@ -1,6 +1,6 @@
 # 限制与验证缺口
 
-当前版本为 `0.1.3`（`@microsoft/mxc-sdk@1.3.0`）。本文列出安全与语义限制、与 DSH 及内置 Windows backend 的已知差异，以及尚未覆盖的验证场景。测试命令、自动化覆盖、结果与覆盖率见 [TESTING.md](TESTING.md)；D1–D8 决策及取舍理由见 [DECISIONS.md](DECISIONS.md)；实现与请求细节见 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [MXC-INTEGRATION.md](MXC-INTEGRATION.md)。
+当前版本为 `0.1.4`（`@microsoft/mxc-sdk@1.3.0`）。本文列出安全与语义限制、与 DSH 及内置 Windows backend 的已知差异，以及尚未覆盖的验证场景。测试命令、自动化覆盖、结果与覆盖率见 [TESTING.md](TESTING.md)；D1–D8 决策及取舍理由见 [DECISIONS.md](DECISIONS.md)；实现与请求细节见 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [MXC-INTEGRATION.md](MXC-INTEGRATION.md)。
 
 ## 1. 安全与语义限制
 

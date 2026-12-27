@@ -1,6 +1,6 @@
 # 设计决策
 
-> **状态：** 决策已确认并写入实现；仓库版本 `0.1.3`，依赖 `@microsoft/mxc-sdk@1.3.0`；验证记录见 [测试与验证](TESTING.md)。本文件记录 D1–D8 与相对内置 Windows backend 的关键差异；实现流程见 [架构与运行流程](ARCHITECTURE.md)，MXC 实测与调研见 [MXC 接入与实测记录](MXC-INTEGRATION.md)，完整限制见 [已知限制](LIMITATIONS.md)，验证证据见 [测试与验证](TESTING.md)。
+> **状态：** 决策已确认并写入实现；仓库版本 `0.1.4`，依赖 `@microsoft/mxc-sdk@1.3.0`；验证记录见 [测试与验证](TESTING.md)。本文件记录 D1–D8 与相对内置 Windows backend 的关键差异；实现流程见 [架构与运行流程](ARCHITECTURE.md)，MXC 实测与调研见 [MXC 接入与实测记录](MXC-INTEGRATION.md)，完整限制见 [已知限制](LIMITATIONS.md)，验证证据见 [测试与验证](TESTING.md)。
 
 ## 决策记录
 

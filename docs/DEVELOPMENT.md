@@ -1,6 +1,6 @@
 # 开发与发布
 
-> **状态：** 仓库版本 `0.1.3`，依赖 `@microsoft/mxc-sdk@1.3.0`；版本与发布流程见下文“当前版本与发布状态”。本文件记录开发命令、打包流程、目录职责、版本状态、实现状态与升级重验清单；测试命令细节与结果见 [测试与验证](TESTING.md)，tarball 安装见 [安装与使用](INSTALLATION.md)。
+> **状态：** 仓库版本 `0.1.4`，依赖 `@microsoft/mxc-sdk@1.3.0`；版本与发布流程见下文“当前版本与发布状态”。本文件记录开发命令、打包流程、目录职责、版本状态、实现状态与升级重验清单；测试命令细节与结果见 [测试与验证](TESTING.md)，tarball 安装见 [安装与使用](INSTALLATION.md)。
 
 ## 开发环境
 
@@ -28,7 +28,7 @@ npm run pack:dist
 ```
 
 - 脚本实际执行 `npm pack --pack-destination dist --cache .npm-cache`。
-- 产物写入 `dist/local-dsh-sandbox-mxc-<version>.tgz`，版本号取自 `package.json`；`0.1.3` 对应 `dist/local-dsh-sandbox-mxc-0.1.3.tgz`。
+- 产物写入 `dist/chuikingshek-dsh-sandbox-mxc-<version>.tgz`，版本号取自 `package.json`；`0.1.4` 对应 `dist/chuikingshek-dsh-sandbox-mxc-0.1.4.tgz`。
 - 打包使用仓库根目录下的 `.npm-cache/`，不依赖全局 npm cache；`dist/` 与 `.npm-cache/` 均被 `.gitignore` 忽略，不进版本库。
 - 使用仓库内 cache 是为了与全局 cache 隔离：受限终端写入全局 cache 可能失败（曾出现 EPERM），因此脚本固定使用仓库内 cache。
 - 安装 tarball 的命令与 `file:` 依赖说明见 [安装与使用](INSTALLATION.md) 的“从发布包安装”与“升级与回滚”。
@@ -74,8 +74,8 @@ npm run pack:dist
 
 ## 当前版本与发布状态
 
-- 插件版本 `0.1.3`（`package.json`）；MXC SDK 精确锁定为 `1.3.0`（`package-lock.json` 与 `test/manifest.test.mjs` 断言一致）。
-- 发布包为 `dist/local-dsh-sandbox-mxc-0.1.3.tgz`，由 `npm run pack:dist` 生成；`dist/` 被 git 忽略，不随仓库分发。
+- 插件版本 `0.1.4`（`package.json`）；MXC SDK 精确锁定为 `1.3.0`（`package-lock.json` 与 `test/manifest.test.mjs` 断言一致）。
+- 发布包为 `dist/chuikingshek-dsh-sandbox-mxc-0.1.4.tgz`，由 `npm run pack:dist` 生成；`dist/` 被 git 忽略，不随仓库分发。
 - 验证记录见 [测试与验证](TESTING.md)，已知限制与缺口见 [已知限制](LIMITATIONS.md)。
 
 ## 版本历史
