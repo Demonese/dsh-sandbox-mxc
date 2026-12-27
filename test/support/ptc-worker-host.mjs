@@ -12,9 +12,9 @@
  * mirror `createProcessRpc`, `runNodeMain`, and `encodePtcJsonWire` in the
  * installed runtime; a protocol change there must fail these tests.
  */
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { findDshInstall } from './dsh-runtime.mjs'
 
 /** Bootstrap protocol version the installed worker announces through `ready`. */
@@ -26,8 +26,52 @@ export const PTC_DEFAULT_MAX_MESSAGE_BYTES = 134217728
 /** Heap flag the DSH host adds for a `node-script` worker launch. */
 const PTC_HEAP_FLAG = '--max-old-space-size=512'
 
+/** Package that ships the PTC worker entry. */
+const PTC_WORKER_PACKAGE = '@deepseek-ai/dsh-ptc-runtime-node'
+
 /**
- * Locate the built PTC worker entry inside the installed DSH.
+ * Read one package manifest.
+ *
+ * @param {string} manifestPath - absolute path of a `package.json`.
+ * @returns {Record<string, unknown> | undefined} the manifest, or undefined when unreadable.
+ */
+function readManifest(manifestPath) {
+  try {
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    return manifest !== null && typeof manifest === 'object' ? manifest : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Find the worker package that owns one resolved entry.
+ *
+ * @param {string} entry - absolute path of a file inside the worker package.
+ * @returns {{ directory: string, version: string | undefined } | undefined} the package
+ *   directory and version, or undefined when no manifest names the package.
+ */
+function findWorkerPackage(entry) {
+  let directory = dirname(entry)
+  for (;;) {
+    const manifest = readManifest(join(directory, 'package.json'))
+    if (manifest?.name === PTC_WORKER_PACKAGE) {
+      return { directory, version: typeof manifest.version === 'string' ? manifest.version : undefined }
+    }
+    const parent = dirname(directory)
+    if (parent === directory) return undefined
+    directory = parent
+  }
+}
+
+/**
+ * Locate the built PTC worker entry that belongs to the installed DSH.
+ *
+ * The entry may sit next to the DSH package in a hoisted install (npx) instead
+ * of below its own `node_modules`. Resolution walks up from the install, so it
+ * can reach a worker of another DSH version; the worker package version must
+ * equal the DSH version, because both versions speak the same protocol and run
+ * the same fixture, and a mismatch would otherwise pass unnoticed.
  *
  * @returns {{ path: string | undefined, reason: string }} the worker entry, or
  *   the reason it cannot be used on this machine.
@@ -37,20 +81,29 @@ export function resolvePtcWorkerEntry() {
   if (install === undefined) {
     return { path: undefined, reason: 'DSH installation is unavailable; set DSH_INSTALL_DIR' }
   }
+  const installManifest = readManifest(join(install, 'package.json'))
+  const installVersion = typeof installManifest?.version === 'string' ? installManifest.version : undefined
   const candidates = []
   try {
     const require = createRequire(join(install, 'package.json'))
     // Resolve through the package's exported worker entry. This also finds
     // hoisted installs such as npx's cache, where the package is not below
     // the DSH package's own node_modules.
-    candidates.push(require.resolve('@deepseek-ai/dsh-ptc-runtime-node/process'))
+    candidates.push(require.resolve(`${PTC_WORKER_PACKAGE}/process`))
   } catch {
     // Older or partial installs may lack the `./process` export.
   }
   candidates.push(join(install, 'node_modules', '@deepseek-ai', 'dsh-ptc-runtime-node', 'lib', 'process.js'))
+  let mismatch
   for (const candidate of candidates) {
-    if (existsSync(candidate)) return { path: candidate, reason: 'DSH PTC worker found' }
+    if (!existsSync(candidate)) continue
+    const worker = findWorkerPackage(candidate)
+    if (installVersion !== undefined && worker?.version === installVersion) {
+      return { path: candidate, reason: 'DSH PTC worker found' }
+    }
+    mismatch ??= `DSH installation at ${install} is version ${installVersion ?? 'unknown'}, but the PTC worker resolved at ${candidate} is version ${worker?.version ?? 'unknown'}; set DSH_INSTALL_DIR to a complete installation`
   }
+  if (mismatch !== undefined) return { path: undefined, reason: mismatch }
   return { path: undefined, reason: `DSH installation at ${install} has no dsh-ptc-runtime-node worker` }
 }
 

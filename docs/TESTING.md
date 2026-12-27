@@ -30,7 +30,7 @@ node runner.js --policy <base64url-json> -- <argv...>
 
 - 测试通过 `test/support/dsh-runtime.mjs` 解析 DSH 宿主提供的 peer 包：优先使用 `DSH_INSTALL_DIR` 指向的 `@deepseek-ai/dsh` 安装（读取其 `package.json` 核对包名）；未设置或无法解析时，回退到仓库 devDependencies 的 `@deepseek-ai/dsh-sandbox` 与 `@deepseek-ai/cordis`。回退时使用的 `@deepseek-ai/dsh-sandbox` 由仓库 lockfile 锁定为 `0.3.0-rc.4`（`package.json` 的声明范围为 `>=0.3.0-rc.1`）。
 - 解析到的 peer 通过 Node ESM resolve hook 注入，使测试使用与宿主一致的 peer；如果 DSH 安装与仓库 devDependencies 都不可用，相关用例会以显式 skip 原因跳过。
-- 真实 PTC worker 通过已安装 DSH 的 `@deepseek-ai/dsh-ptc-runtime-node/process` 导出解析（`test/support/ptc-worker-host.mjs`），因此同时覆盖 npm 的嵌套 `node_modules` 布局与 npx 把依赖提升到安装根 `node_modules` 的布局。
+- 真实 PTC worker 通过已安装 DSH 的 `@deepseek-ai/dsh-ptc-runtime-node/process` 导出解析（`test/support/ptc-worker-host.mjs`）；该解析方式同时支持 npm 的嵌套 `node_modules` 布局与 npx 把依赖提升到安装根 `node_modules` 的布局，单次运行只覆盖其中一种。解析到的 worker 包版本必须与 DSH 安装版本一致，否则用例以显式原因跳过。
 - 已验证的 DSH 版本：`0.3.0-rc.3` 与 `0.3.0-rc.5` 于 2026-12-26 通过完整测试（MXC 沙箱外、独立 `DSH_HOME`）；2026-12-27 以当前 `scoped-repl` 夹具在 `0.3.0-rc.5`（npm 全局安装）与 `0.4.0-rc.1`（npx 安装布局）上各重跑完整测试，均为 138 pass / 0 fail / 0 skip。`0.3.0-rc.4` 作为无 `DSH_INSTALL_DIR` 时的回退 peer，覆盖 `provider`、`policy`、`provider-failure`；`0.3.0-rc.1` 与 `0.3.0-rc.2` 未运行。
 
 ### MXC 集成测试的跳过条件
@@ -44,7 +44,7 @@ node runner.js --policy <base64url-json> -- <argv...>
 
 host 检测位于 `test/support/mxc-host.mjs`。它不导入被测的 `src/t1.js`，独立维护一份 10 项 UI 能力名称，避免校验逻辑出错时集成测试被误跳过。需要 DSH peer 的 `policy` / `provider` / `provider-failure` 用例在 peer 不可用或非 Windows 时同样显式跳过；`runner.test.mjs` 的 PowerShell 用例在找不到 `pwsh.exe` 时额外跳过。
 
-`test/ptc-worker.test.mjs` 另在 DSH 安装无法解析（未设置 `DSH_INSTALL_DIR` 且无法解析 `@deepseek-ai/dsh`），或安装内找不到 `dsh-ptc-runtime-node` 的 `./process` worker 入口时显式跳过；其中直连基线不需要 MXC。
+`test/ptc-worker.test.mjs` 另在 DSH 安装无法解析（未设置 `DSH_INSTALL_DIR` 且无法解析 `@deepseek-ai/dsh`），或安装内找不到 `dsh-ptc-runtime-node` 的 `./process` worker 入口时显式跳过；解析到的 worker 包版本与 DSH 安装版本不一致时同样以显式原因跳过（解析会向祖先 `node_modules` 查找，可能命中其它 DSH 版本的 worker）。其中直连基线不需要 MXC。
 
 注意：在 MXC 沙箱会话内运行不是跳过条件；真实 MXC 集成测试会尝试嵌套启动 MXC 并失败，见第 3 节。
 
@@ -91,7 +91,7 @@ host 检测位于 `test/support/mxc-host.mjs`。它不导入被测的 `src/t1.js
 
 `test/ptc-worker.test.mjs` 用本机 DSH 安装内的真实 PTC worker（通过 `@deepseek-ai/dsh-ptc-runtime-node/process` 导出解析）作为控制模式 target，宿主侧协议由 `test/support/ptc-worker-host.mjs` 实现（换行分隔 JSON 的 birpc、`ready` 协议版本 6、扁平 wire 值编解码）。它不启动 DSH 宿主进程，也不需要模型 key。
 
-- 程序格式为 `scoped-repl`（DSH `0.4.0-rc.1` 移除其他执行模式、只接受该格式，DSH `0.3.0-rc.5` 也支持）；每个程序以最后一个顶层表达式作为完成值，不使用顶层 `return`。该夹具已在 `0.3.0-rc.5` 与 `0.4.0-rc.1` 上验证。
+- 程序格式为 `scoped-repl`（DSH `0.4.0-rc.1` 移除其他执行模式、只接受该格式，DSH `0.3.0-rc.5` 也支持）；每个程序以最后一个非空顶层表达式语句作为完成值（对象字面量需加括号），不使用顶层 `return`；前面的语句必须显式以分号结尾，否则以 `(` 开头的末行会按 JavaScript 规则并入上一条语句，程序随之失去完成值。该夹具已在 `0.3.0-rc.5` 与 `0.4.0-rc.1` 上验证。
 - 直连基线（不需要 MXC）：按 DSH 宿主给 `code run` worker 的启动环境（只保留 `PATH`/`PATHEXT`/`SystemRoot`/`WINDIR`/`TEMP`/`TMP`）与 argv 形状（heap flag、`--experimental-vm-modules`、worker 路径、消息上限）直接启动 worker，用于区分宿主夹具问题与插件问题。
 - 真实 MXC 中间层（需要真实 MXC）：同一 worker 经 runner → 容器内 bridge → runner 侧 proxy 运行，policy 为 `workspace-write` 加 Host `LOCALAPPDATA` hint。
 - 两者共同断言：worker 宣告 `ready`；`run` 完成值（cwd、Node 版本）；程序日志以 `log` 事件到达；绑定调用 `invoke` 往返；宿主 → worker 与 worker → 宿主各 1 MiB 消息（sha256 校验）；程序内 `import('node:fs')` 读写工作目录并读取工作目录外的 ambient 文件；关闭控制通道后退出码 0，runner stdout 为空。

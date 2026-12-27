@@ -273,8 +273,10 @@ async function step(label, promise, session, timeoutMs = 60000) {
  *
  * @param {ReturnType<typeof startSession>} session - session that owns the worker.
  * @param {string} cwd - directory the worker changes into.
- * @param {string} code - scoped-REPL program; its last top-level expression is
- *   the completion value.
+ * @param {string} code - scoped-REPL program; its last non-empty top-level
+ *   expression statement is the completion value. Parenthesize an object
+ *   literal, and end every earlier statement with a semicolon so a trailing
+ *   `(...)` line cannot merge into it.
  * @param {Array<{ global: string, names: string[] }>} [namespaces] - binding namespaces.
  * @returns {Promise<any>} the decoded completion value.
  */

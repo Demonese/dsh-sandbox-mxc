@@ -92,7 +92,7 @@ npm run pack:dist
 已完成：
 
 - [x] 0.1.0–0.1.3 各版本里程碑见上方“版本历史”；实现细节见 [架构与运行流程](ARCHITECTURE.md)。
-- [x] DSH `0.4.0-rc.1` 兼容更新（2026-12-27）：PTC worker 测试夹具改为 `scoped-repl`，并通过 `@deepseek-ai/dsh-ptc-runtime-node/process` 导出解析 worker（兼容 npx 提升安装布局）；完整测试在 `0.3.0-rc.5` 与 `0.4.0-rc.1` 上各 138 pass / 0 fail / 0 skip。
+- [x] DSH `0.4.0-rc.1` 兼容更新（2026-12-27）：PTC worker 测试夹具改为 `scoped-repl`，并通过 `@deepseek-ai/dsh-ptc-runtime-node/process` 导出解析 worker（兼容 npx 提升安装布局，并校验 worker 包版本与 DSH 安装版本一致）；完整测试在 `0.3.0-rc.5` 与 `0.4.0-rc.1` 上各 138 pass / 0 fail / 0 skip。
 - [x] MXC 1.2.0 调研与 1.3.0 升级核对（T1 边界、UI/文件系统/ACL/temp/网络、Node/OS 要求与可选 NVX runtime、typed V1、环境变量覆盖限制与 dev-only services；无破坏性变化，见 [MXC 接入与实测记录](MXC-INTEGRATION.md)）。
 - [x] 校准 `denialSignatures`、`runnerFailureRules` 与 `enforcement: partial`，区分启动前失败与工作负载退出/拒绝。
 - [x] `describe()` 保持解析为 `undefined`（见 [设计决策](DECISIONS.md) D7）。
