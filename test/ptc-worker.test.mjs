@@ -1,7 +1,7 @@
 /**
  * Middle-tier PTC coverage with the real DSH PTC Node worker.
  *
- * The worker from the installed DSH (`dsh-ptc-runtime-node/lib/process.js`) is
+ * The worker from the installed DSH (`@deepseek-ai/dsh-ptc-runtime-node/process`) is
  * the control-mode target, and the test process implements the host side of
  * its control protocol (`test/support/ptc-worker-host.mjs`). Both tests run
  * the same programs under the environment DSH's PTC host leaves for a `code
@@ -64,11 +64,11 @@ const OUTSIDE_FILE = 'ptc-worker-outside.txt'
 
 /** Reports which process the real worker runs as. */
 const PROGRAM_IDENTITY = String.raw`
-return {
+({
   sum: 1 + 1,
   cwd: process.cwd(),
   node: process.version,
-};
+})
 `
 
 /**
@@ -93,14 +93,14 @@ try {
   outside = error.code ?? error.message;
 }
 const payload = 'y'.repeat(${LARGE_PAYLOAD_BYTES});
-return {
+({
   written: fs.readFileSync(file, 'utf8'),
   ambient,
   outside,
   echoedLength: echoed.text.length,
   echoedDigest: createHash('sha256').update(echoed.text).digest('hex'),
   payload,
-};
+})
 `
 
 /** The environment DSH's PTC host leaves for a `code run` worker. */
@@ -266,18 +266,22 @@ async function step(label, promise, session, timeoutMs = 60000) {
 }
 
 /**
- * Evaluate one function-body program and decode its completion value.
+ * Evaluate one scoped-REPL program and decode its completion value.
+ *
+ * `scoped-repl` is the only program format DSH 0.4.0-rc.1 accepts, and
+ * DSH 0.3.0-rc.5 supports it as well.
  *
  * @param {ReturnType<typeof startSession>} session - session that owns the worker.
  * @param {string} cwd - directory the worker changes into.
- * @param {string} code - async function body.
+ * @param {string} code - scoped-REPL program; its last top-level expression is
+ *   the completion value.
  * @param {Array<{ global: string, names: string[] }>} [namespaces] - binding namespaces.
  * @returns {Promise<any>} the decoded completion value.
  */
 async function runProgram(session, cwd, code, namespaces = []) {
   const completion = await step('program completion', session.host.run(cwd, {
     code,
-    programFormat: 'function-body',
+    programFormat: 'scoped-repl',
     retainsState: false,
     maxOutputBytes: PROGRAM_MAX_OUTPUT_BYTES,
     namespaces,

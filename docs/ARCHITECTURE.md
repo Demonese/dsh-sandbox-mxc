@@ -256,7 +256,7 @@ MXC1（4 字节 ASCII 魔数） | type（1 字节：1=control，2=stderr） | �
 - **控制通道打开失败**：marker 存在但继承的 fd 7 缺失或无效时，按启动前失败处理（见 5.2），工作负载不启动。
 - **真实目标启动失败**：归类见 5.2（bridge 以 `1` 退出、不带 `mxc-runner:` 前缀，避免被误判为 `SANDBOX_UNAVAILABLE`）；target 的正常退出码原样返回。
 - **清理**：直接终止 runner 时，MXC Job 关闭会清理 bridge 与 target，并清理每轮容器 temp/profile。控制模式下 MXC spawn 拒绝时，runner 的 `finally` 会销毁启动前已打开的继承控制 socket，仍按启动前失败分类。
-- **overlapped 依赖**：DSH 必须以 `'overlapped'` 模式创建并继承 fd 7（已在 DSH `0.3.0-rc.3` 与 `0.3.0-rc.5` 的 `dsh-subprocess-local` 源码中核对为 `'overlapped'`）。普通 `'pipe'` 句柄在 Windows Node 上可能延迟写回调/数据，并可能让 `end()` 阻塞；非 overlapped 的第三方调用方不在支持范围。
+- **overlapped 依赖**：DSH 必须以 `'overlapped'` 模式创建并继承 fd 7（已在 DSH `0.3.0-rc.3`、`0.3.0-rc.5` 与 `0.4.0-rc.1` 的 `dsh-subprocess-local` 源码中核对为 `'overlapped'`）。普通 `'pipe'` 句柄在 Windows Node 上可能延迟写回调/数据，并可能让 `end()` 阻塞；非 overlapped 的第三方调用方不在支持范围。
 - **插件目录可读**：bridge 脚本必须由容器内 Node 读取，因此插件安装目录必须位于 MXC 只读根下且容器内可读（ambient 本地盘符根通常已覆盖）；否则 bridge 无法启动。
 - **target stdin**：控制模式不支持 target stdin；DSH PTC runtime 本身以 `stdin: 'ignore'` 启动 worker，因此不影响 `code run`。需要 stdin 的其他控制通道调用方未验证。
 - **额外开销**：相比 inherit，控制模式额外经过一层 Node 进程（bridge）与 MXC stdio pipes，并多一层目标父子关系，启动与转发均有额外开销。

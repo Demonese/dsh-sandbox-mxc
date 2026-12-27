@@ -8,6 +8,7 @@
 
 - **MXC 1.2.0 基线**（0.1.2 历史验证环境）：`@microsoft/mxc-sdk@1.2.0`；对照 MXC 上游仓库 tag `v1.2.0`（commit `d666552e`，2026-12-04）；DSH `0.3.0-rc.3`；Windows 11 26H2 build `26300.10248`；Node `v26.15.0`。
 - **MXC 1.3.0 升级**：`@microsoft/mxc-sdk@1.3.0`；对照 MXC 上游仓库 tag `v1.3.0`（commit `6ed7dd96`，2026-12-18）；DSH `0.3.0-rc.5`；已核对其 `dsh-subprocess-local` 仍以 `'overlapped'` 创建 fd 7。2026-12-26 在 MXC 沙箱外、独立 `DSH_HOME` 中完成完整测试。
+- **DSH `0.4.0-rc.1` 兼容性核对**：2026-12-27 对照该版本的 `dsh-sandbox`、`dsh-ptc-runtime-node` 与 `dsh-subprocess-local` 变更；MXC SDK 请求字段与 T1 判定未变，`dsh-subprocess-local` 仍以 `'overlapped'` 创建 fd 7，PTC worker 控制协议版本仍为 6、启动环境与 argv 形状不变。`dsh-ptc-runtime-node` 移除其他执行模式与 `./configuration` 导出，worker 只接受 `scoped-repl` 程序格式；测试夹具已改用 `scoped-repl`，并按 `./process` 导出解析 worker（兼容 npx 提升安装布局）。完整测试在 DSH `0.3.0-rc.5` 与 `0.4.0-rc.1` 上各 138 pass / 0 fail / 0 skip，见 [TESTING.md](TESTING.md)。
 - 除非特别说明，本文“实测”指在上述验证环境中真实运行 MXC/DSH 的结果；DSH 端到端验证使用离线 mock 模型，未使用真实模型 key。真实互联网、映射网络驱动器、可写根内重解析点逃逸与真实 DSH PTC `code run` 端到端等未验证项见 [LIMITATIONS.md](LIMITATIONS.md)。
 
 ## 2. T1 判定与 fail-closed

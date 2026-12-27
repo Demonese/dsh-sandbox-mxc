@@ -1,7 +1,7 @@
 /**
  * Test-only host for the real DSH PTC Node worker.
  *
- * The worker (`@deepseek-ai/dsh-ptc-runtime-node/lib/process.js`) speaks
+ * The worker (`@deepseek-ai/dsh-ptc-runtime-node/process`) speaks
  * newline-delimited JSON over its inherited fd 7 control pipe: birpc queries
  * (`{ t: 'q', i, m, a }`), responses (`{ t: 's', i, r | e }`), and events
  * (queries without `i`). This module implements the small host side the tests
@@ -40,9 +40,12 @@ export function resolvePtcWorkerEntry() {
   const candidates = []
   try {
     const require = createRequire(join(install, 'package.json'))
-    candidates.push(require.resolve('@deepseek-ai/dsh-ptc-runtime-node/lib/process.js'))
+    // Resolve through the package's exported worker entry. This also finds
+    // hoisted installs such as npx's cache, where the package is not below
+    // the DSH package's own node_modules.
+    candidates.push(require.resolve('@deepseek-ai/dsh-ptc-runtime-node/process'))
   } catch {
-    // The package may not expose `lib/process.js` through its exports map.
+    // Older or partial installs may lack the `./process` export.
   }
   candidates.push(join(install, 'node_modules', '@deepseek-ai', 'dsh-ptc-runtime-node', 'lib', 'process.js'))
   for (const candidate of candidates) {
