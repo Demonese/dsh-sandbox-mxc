@@ -20,12 +20,12 @@ import {
   enumerateExistingDriveRoots,
 } from '../src/paths.js'
 import { POLICY_VERSION, encodeRunnerPolicy } from '../src/runner-policy.js'
-import { checkMxcHost } from './support/mxc-host.mjs'
+import { checkWxcHost } from './support/wxc-host.mjs'
 
 const runner = fileURLToPath(new URL('../runner.js', import.meta.url))
 const windowsSkip = process.platform !== 'win32' && 'Windows filesystem semantics required'
-const mxc = await checkMxcHost()
-const mxcSkip = mxc.available ? false : mxc.reason
+const wxc = checkWxcHost()
+const wxcSkip = wxc.available ? false : wxc.reason
 
 function tempRoot(t, prefix = 'dsh-mxc-control-') {
   const root = mkdtempSync(join(tmpdir(), prefix))
@@ -259,7 +259,7 @@ setTimeout(() => {
 `
 
 test('relays DSH control RPC through MXC and preserves stdout, stderr, and exit code', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const root = tempRoot(t)
   const workspace = join(root, 'workspace')
@@ -367,7 +367,7 @@ setTimeout(() => process.exit(4), 15000);
 `
 
 test('runs a control-mode PTC-minimal environment using the provider Host LOCALAPPDATA hint', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const root = tempRoot(t)
   const workspace = join(root, 'workspace')
@@ -435,7 +435,7 @@ setTimeout(() => process.exit(4), 15000);
 `
 
 test('relays large workload stdout and stderr through the control bridge without loss', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const root = tempRoot(t)
   const workspace = join(root, 'workspace')
@@ -468,7 +468,7 @@ test('relays large workload stdout and stderr through the control bridge without
 })
 
 test('reports a bridge target launch failure as a workload failure, not a runner startup failure', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const root = tempRoot(t)
   const workspace = join(root, 'workspace')
@@ -519,7 +519,7 @@ setTimeout(() => process.exit(9), 30000);
 `
 
 test('kills the bridged workload and cleans its container files when the runner is terminated', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const root = tempRoot(t, 'dsh-mxc-control-kill-')
   const workspace = join(root, 'workspace')

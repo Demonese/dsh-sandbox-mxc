@@ -38,7 +38,7 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { dedupeWindowsPaths, enumerateExistingDriveRoots } from '../src/paths.js'
 import { POLICY_VERSION, encodeRunnerPolicy } from '../src/runner-policy.js'
-import { checkMxcHost } from './support/mxc-host.mjs'
+import { checkWxcHost } from './support/wxc-host.mjs'
 import {
   PTC_DEFAULT_MAX_MESSAGE_BYTES,
   PTC_PROTOCOL_VERSION,
@@ -50,8 +50,8 @@ import {
 
 const runner = fileURLToPath(new URL('../runner.js', import.meta.url))
 const windowsSkip = process.platform !== 'win32' && 'Windows filesystem semantics required'
-const mxc = await checkMxcHost()
-const mxcSkip = mxc.available ? false : mxc.reason
+const wxc = checkWxcHost()
+const wxcSkip = wxc.available ? false : wxc.reason
 const worker = resolvePtcWorkerEntry()
 const workerSkip = worker.path === undefined ? worker.reason : false
 
@@ -419,7 +419,7 @@ test('runs the real DSH PTC worker with the PTC startup environment outside MXC'
 })
 
 test('runs the real DSH PTC worker inside MXC through the bridged control channel', {
-  skip: windowsSkip || mxcSkip || workerSkip,
+  skip: windowsSkip || wxcSkip || workerSkip,
 }, async t => {
   const root = tempRoot(t, 'dsh-mxc-ptc-worker-')
   const workspace = join(root, 'workspace')

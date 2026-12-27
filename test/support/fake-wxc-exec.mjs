@@ -2,7 +2,8 @@
  * Test-only stand-in for `src/wxc-exec.js`.
  *
  * Redirected by fake-wxc-hook.mjs so provider and runner failure tests can
- * exercise host/request probes and workload lifecycles without real MXC.
+ * exercise host/request probes and workload lifecycles without the bundled
+ * wxc-exec.
  * Behavior comes from globalThis.__DSH_WXC_FAKE__ (or DSH_WXC_FAKE at process
  * start); event logging goes to DSH_WXC_FAKE_LOG.
  */
@@ -10,16 +11,6 @@ import { appendFileSync } from 'node:fs'
 import { PassThrough, Readable } from 'node:stream'
 
 const initialBehavior = process.env.DSH_WXC_FAKE ?? 'good'
-
-export const WXC_EXECUTABLE_PATH = '<fake-wxc-exec>'
-export const WXC_CONFIG_ENV = 'MXC_CONFIG_BASE64'
-export const WXC_PROBE_TIMEOUT_MS = 5000
-
-export function buildWxcEnvironment(config, base = process.env) {
-  const environment = { ...base }
-  if (config !== undefined) environment[WXC_CONFIG_ENV] = Buffer.from(JSON.stringify(config), 'utf8').toString('base64')
-  return environment
-}
 
 const goodUiCapabilities = {
   canBlockClipboardRead: true,
@@ -116,7 +107,7 @@ export function probeWxc(config) {
 export async function spawnWxc(_config, options = {}) {
   log('spawn')
   const mode = behavior()
-  if (mode === 'spawn-reject' || mode === 'spawn-async-reject') {
+  if (mode === 'spawn-reject') {
     throw new Error('fake spawn refused\nsecond line')
   }
 
@@ -164,7 +155,7 @@ export async function spawnWxc(_config, options = {}) {
       : Readable.from([]),
     async wait() {
       log('wait')
-      if (mode === 'wait-reject' || mode === 'wait-reject-dispose-throw') {
+      if (mode === 'wait-reject-dispose-throw') {
         throw new Error('fake wait exploded\nsecond line')
       }
       if (mode === 'dispatch-envelope' || mode === 'envelope-not-final') return { exitCode: 4294967295 }

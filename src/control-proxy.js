@@ -16,10 +16,7 @@
  * worker exited from this runner process exiting, so waiting for DSH first
  * would deadlock worker-exit handling.
  */
-import {
-  CONTROL_FRAME_CONTROL,
-  ControlFrameDecoder,
-} from './control-frames.js'
+import { ControlFrameDecoder } from './control-frames.js'
 
 const EXPECTED_PIPE_ERRORS = new Set(['EPIPE', 'ECONNRESET', 'ERR_STREAM_DESTROYED', 'EOF'])
 const CONTROL_FLUSH_TIMEOUT_MS = 2000

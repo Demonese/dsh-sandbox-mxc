@@ -1,7 +1,7 @@
 /**
- * Test-only BaseContainer host detection.
+ * Test-only wxc-exec BaseContainer host detection.
  *
- * Kept independent of `src/t1.js` so a broken guard cannot cause the MXC
+ * Kept independent of `src/t1.js` so a broken guard cannot cause the
  * integration tests to skip instead of failing. Integration tests skip only
  * when the local machine truly does not offer the supported BaseContainer tier
  * with the approved loopback and default-deny UI capabilities. The required UI
@@ -25,9 +25,9 @@ const UI_CAPABILITIES = [
   'canBlockDisplaySettingsChanges',
 ]
 
-export async function checkMxcHost() {
+export function checkWxcHost() {
   if (process.platform !== 'win32') {
-    return { available: false, reason: 'MXC BaseContainer is Windows-only' }
+    return { available: false, reason: 'wxc-exec is Windows-only' }
   }
   const result = spawnSync(WXC_EXECUTABLE, ['--probe'], {
     encoding: 'utf8',
@@ -53,28 +53,28 @@ export async function checkMxcHost() {
     if (support?.tier !== 'base-container') {
       return {
         available: false,
-        reason: `MXC isolation tier is ${JSON.stringify(support?.tier)}, not base-container`,
+        reason: `wxc-exec reported isolation tier ${JSON.stringify(support?.tier)}, not base-container`,
       }
     }
     if (support.needsDaclAugmentation !== false) {
-      return { available: false, reason: 'MXC requires DACL augmentation' }
+      return { available: false, reason: 'wxc-exec requires DACL augmentation' }
     }
     if (support.probes?.baseContainerApiPresent !== true) {
-      return { available: false, reason: 'MXC reports no BaseContainer API' }
+      return { available: false, reason: 'wxc-exec reports no BaseContainer API' }
     }
     if (support.probes?.baseContainerSupportsIngressHostLoopbackAllow !== true) {
-      return { available: false, reason: 'MXC BaseContainer lacks ingressHostLoopbackAllow' }
+      return { available: false, reason: 'wxc-exec reports no ingressHostLoopbackAllow support' }
     }
     if (support.probes?.uiCapabilities === null || typeof support.probes?.uiCapabilities !== 'object') {
-      return { available: false, reason: 'MXC host did not report UI restriction capabilities' }
+      return { available: false, reason: 'wxc-exec probe did not report UI restriction capabilities' }
     }
     for (const capability of UI_CAPABILITIES) {
       if (support.probes.uiCapabilities[capability] !== true) {
-        return { available: false, reason: `MXC host cannot enforce required UI restriction ${capability}` }
+        return { available: false, reason: `wxc-exec cannot enforce required UI restriction ${capability}` }
       }
     }
-    return { available: true, reason: 'BaseContainer host available' }
+    return { available: true, reason: 'wxc-exec BaseContainer host available' }
   } catch (error) {
-    return { available: false, reason: `MXC host probe failed: ${error?.message ?? String(error)}` }
+    return { available: false, reason: `wxc-exec probe validation failed: ${error?.message ?? String(error)}` }
   }
 }

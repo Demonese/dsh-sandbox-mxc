@@ -20,7 +20,7 @@ import {
 } from '../src/paths.js'
 import { decodeRunnerPolicy } from '../src/runner-policy.js'
 import { findDshRuntimeRoot, registerDshPeers } from './support/dsh-runtime.mjs'
-import { checkMxcHost } from './support/mxc-host.mjs'
+import { checkWxcHost } from './support/wxc-host.mjs'
 
 const runtimeRoot = findDshRuntimeRoot()
 if (runtimeRoot !== undefined) registerDshPeers(runtimeRoot)
@@ -29,8 +29,8 @@ const dshSkip = runtimeRoot === undefined
   ? 'DSH peer packages are unavailable (set DSH_INSTALL_DIR or install devDependencies)'
   : false
 const windowsSkip = process.platform !== 'win32' && 'Windows filesystem semantics required'
-const mxc = await checkMxcHost()
-const mxcSkip = mxc.available ? false : mxc.reason
+const wxc = checkWxcHost()
+const wxcSkip = wxc.available ? false : wxc.reason
 
 const runnerPath = fileURLToPath(new URL('../runner.js', import.meta.url))
 
@@ -71,7 +71,7 @@ test('MxcSandboxProvider registers as ctx.sandbox and keeps describe() undefined
 })
 
 test('maps read-only and workspace-write policies into enforced runner argv and facts', {
-  skip: dshSkip || windowsSkip || mxcSkip,
+  skip: dshSkip || windowsSkip || wxcSkip,
 }, async t => {
   const root = tempRoot(t)
   const workspace = join(root, 'workspace')
@@ -152,7 +152,7 @@ test('maps read-only and workspace-write policies into enforced runner argv and 
 })
 
 test('reads the Host LOCALAPPDATA on every confine call', {
-  skip: dshSkip || windowsSkip || mxcSkip,
+  skip: dshSkip || windowsSkip || wxcSkip,
 }, async t => {
   const root = tempRoot(t)
   const workspace = join(root, 'workspace')
@@ -282,7 +282,7 @@ test('rejects unenforceable policies, volume-root writes, and invalid argv befor
 })
 
 test('provider-wrapped argv executes through the runner and enforces workspace-write/read-only', {
-  skip: dshSkip || windowsSkip || mxcSkip,
+  skip: dshSkip || windowsSkip || wxcSkip,
 }, async t => {
   const root = tempRoot(t)
   const workspace = join(root, 'workspace')

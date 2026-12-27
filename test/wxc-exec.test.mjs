@@ -9,7 +9,7 @@ import {
   probeWxc,
   spawnWxc,
 } from '../src/wxc-exec.js'
-import { checkMxcHost } from './support/mxc-host.mjs'
+import { checkWxcHost } from './support/wxc-host.mjs'
 
 test('builds a child environment with a base64 config and leaves the base untouched', () => {
   const config = { version: '1.0.0', process: { commandLine: 'cmd.exe' } }
@@ -26,7 +26,7 @@ test('builds a child environment with a base64 config and leaves the base untouc
 
 test('ships the bundled executor and can run the host probe against it', async () => {
   assert.equal(existsSync(WXC_EXECUTABLE_PATH), true)
-  const host = await checkMxcHost()
+  const host = checkWxcHost()
   if (!host.available) return
   assert.doesNotThrow(() => assertRequestProbe(probeWxc()))
 })

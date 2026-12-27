@@ -20,12 +20,12 @@ import {
   enumerateExistingDriveRoots,
 } from '../src/paths.js'
 import { POLICY_VERSION, encodeRunnerPolicy } from '../src/runner-policy.js'
-import { checkMxcHost } from './support/mxc-host.mjs'
+import { checkWxcHost } from './support/wxc-host.mjs'
 
 const runner = fileURLToPath(new URL('../runner.js', import.meta.url))
 const windowsSkip = process.platform !== 'win32' && 'Windows filesystem semantics required'
-const mxc = await checkMxcHost()
-const mxcSkip = mxc.available ? false : mxc.reason
+const wxc = checkWxcHost()
+const wxcSkip = wxc.available ? false : wxc.reason
 
 /** Resolve pwsh from PATH for the optional PowerShell integration test. */
 function findPwsh() {
@@ -223,7 +223,7 @@ test('prelaunch failures emit mxc-runner: and exit 127 without starting the work
 })
 
 test('forwards workload exit codes and keeps workload exit 127 distinct from startup failure', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const workspace = tempRoot(t)
   const policy = policyFor('read-only', workspace)
@@ -246,7 +246,7 @@ test('forwards workload exit codes and keeps workload exit 127 distinct from sta
 })
 
 test('forwards negative and high 32-bit workload exit codes, noting wxc-exec special diagnostics', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const workspace = tempRoot(t)
   const policy = policyFor('read-only', workspace)
@@ -282,7 +282,7 @@ test('forwards negative and high 32-bit workload exit codes, noting wxc-exec spe
 })
 
 test('reports a workload executable that wxc-exec cannot launch as a runner startup failure', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const workspace = tempRoot(t)
   const result = await runRunner({
@@ -298,7 +298,7 @@ test('reports a workload executable that wxc-exec cannot launch as a runner star
 })
 
 test('read-only permits ambient reads and container-temp writes while denying workspace and outside writes', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const root = tempRoot(t)
   const workspace = join(root, 'workspace')
@@ -360,7 +360,7 @@ console.log(JSON.stringify(out));
 })
 
 test('workspace-write permits workspace and additional-root writes while denying outside writes', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const root = tempRoot(t)
   const workspace = join(root, 'workspace')
@@ -414,7 +414,7 @@ console.log(JSON.stringify(out));
 })
 
 test('handles spaces, Unicode, shell metacharacters, and a cwd outside the workspace', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const root = tempRoot(t)
   const workspace = join(root, 'ws space & (中文) 😀')
@@ -467,7 +467,7 @@ console.log(JSON.stringify(out));
 })
 
 test('preserves exact argv tokens, quotes, trailing backslashes, and Unicode through MXC', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const workspace = tempRoot(t)
   const args = [
@@ -506,7 +506,7 @@ test('preserves exact argv tokens, quotes, trailing backslashes, and Unicode thr
 })
 
 test('preserves a deterministic pseudo-random argv corpus through MXC', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const workspace = tempRoot(t)
   let state = 0x12345678
@@ -543,7 +543,7 @@ test('preserves a deterministic pseudo-random argv corpus through MXC', {
 })
 
 test('forwards environment strings exactly and rewrites only the container temp/profile variables', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const workspace = tempRoot(t)
   const customEnvironment = {
@@ -593,7 +593,7 @@ console.log(JSON.stringify(out));
 })
 
 test('starts a Node workload from the PTC-minimal environment using the provider Host LOCALAPPDATA', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const root = tempRoot(t)
   const workspace = join(root, 'workspace')
@@ -636,7 +636,7 @@ console.log(JSON.stringify(out));
 })
 
 test('runs three concurrent workloads with distinct profiles and workspace isolation', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const root = tempRoot(t)
   const workspaces = [join(root, 'read-only'), join(root, 'write-one'), join(root, 'write-two')]
@@ -696,7 +696,7 @@ setTimeout(() => console.log(JSON.stringify(out)), 600);
 })
 
 test('cleans up the workload and profile when the runner is terminated directly', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-mxc-runner-kill-')))
   const workspace = join(root, 'workspace')
@@ -814,7 +814,7 @@ setInterval(write, 100);
 })
 
 test('allows egress, ingress, and host loopback per the approved network mapping', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const workspace = tempRoot(t)
   const server = createServer((_request, response) => {
@@ -847,7 +847,7 @@ fetch(process.argv[1])
 })
 
 test('runs cmd.exe with inherited stdio', {
-  skip: windowsSkip || mxcSkip,
+  skip: windowsSkip || wxcSkip,
 }, async t => {
   const workspace = tempRoot(t)
   const comspec = process.env.ComSpec ?? 'C:\\Windows\\System32\\cmd.exe'
@@ -861,7 +861,7 @@ test('runs cmd.exe with inherited stdio', {
 })
 
 test('runs PowerShell with a quoted multi-statement command', {
-  skip: windowsSkip || mxcSkip || (pwsh === undefined && 'pwsh.exe was not found'),
+  skip: windowsSkip || wxcSkip || (pwsh === undefined && 'pwsh.exe was not found'),
 }, async t => {
   const workspace = tempRoot(t)
   const result = await runRunner({

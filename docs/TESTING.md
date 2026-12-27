@@ -42,7 +42,7 @@ node runner.js --policy <base64url-json> -- <argv...>
 - `getPlatformSupport()` 未报告 `isSupported === true`、`availableMethods` 不含 `processcontainer`、`isolationTier` 不是 `base-container`，或 10 项 `uiCapabilities` 未全部为 `true`；
 - `getAvailableBackends()` 没有 `processcontainer` 条目，或任一 `processcontainer` 条目不是 `base-container` / 缺少 `ingressHostLoopbackAllow`。
 
-host 检测位于 `test/support/mxc-host.mjs`。它不导入被测的 `src/t1.js`，独立维护一份 10 项 UI 能力名称，避免校验逻辑出错时集成测试被误跳过。需要 DSH peer 的 `policy` / `provider` / `provider-failure` 用例在 peer 不可用或非 Windows 时同样显式跳过；`runner.test.mjs` 的 PowerShell 用例在找不到 `pwsh.exe` 时额外跳过。
+host 检测位于 `test/support/wxc-host.mjs`。它不导入被测的 `src/t1.js`，独立维护一份 10 项 UI 能力名称，避免校验逻辑出错时集成测试被误跳过。需要 DSH peer 的 `policy` / `provider` / `provider-failure` 用例在 peer 不可用或非 Windows 时同样显式跳过；`runner.test.mjs` 的 PowerShell 用例在找不到 `pwsh.exe` 时额外跳过。
 
 `test/ptc-worker.test.mjs` 另在 DSH 安装无法解析（未设置 `DSH_INSTALL_DIR` 且无法解析 `@deepseek-ai/dsh`），或安装内无法定位 `dsh-ptc-runtime-node` 的 worker 入口（依次尝试 `./process` 导出、包 manifest 定位与嵌套 `lib/process.js` 布局）时显式跳过；解析到的 worker 包版本与 DSH 安装版本不一致时同样以显式原因跳过（解析会向祖先 `node_modules` 查找，可能命中其它 DSH 版本的 worker）。其中直连基线不需要 MXC。
 
