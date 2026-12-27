@@ -96,37 +96,6 @@ test('reports fake host preflight failures as SANDBOX_UNAVAILABLE and caches onl
   }
 })
 
-test('coalesces concurrent cold host verification into one CLI probe', { skip }, t => {
-  const { output, events } = runScenario(t, 'concurrent-good')
-  assert.equal(output.mode, 'concurrent-good')
-  assert.equal(output.argvs.length, 3)
-  for (const argv of output.argvs) {
-    assert.equal(argv[0], process.execPath)
-    assert.equal(argv[1], runnerPath)
-    assert.equal(argv[2], '--policy')
-    assert.equal(argv[4], '--')
-    assert.deepEqual(argv.slice(5), ['cmd.exe', '/c', 'exit', '0'])
-  }
-  assert.deepEqual(output.enforcements, ['partial', 'partial', 'partial'])
-  assert.deepEqual(events, ['host-probe'])
-})
-
-test('shares a failed concurrent host verification, then retries and caches success', { skip }, t => {
-  const { output, events } = runScenario(t, 'concurrent-failure')
-  assert.equal(output.mode, 'concurrent-failure')
-  assert.equal(output.errors.length, 3)
-  for (const error of output.errors) {
-    assert.ok(error, 'each concurrent caller must observe the shared failure')
-    assert.equal(error.code, 'SANDBOX_UNAVAILABLE')
-    assert.match(error.message, /Runner failure: /u)
-    assert.match(error.message, /fake host is unsupported/u)
-  }
-  assert.equal(output.second.argv[1], runnerPath)
-  assert.deepEqual(output.third.argv, output.second.argv)
-  assert.equal(output.second.enforcement, 'partial')
-  assert.deepEqual(events, ['host-probe', 'host-probe'])
-})
-
 test('validates the complete wrapped runner command line before host verification', { skip }, t => {
   const { output, events } = runScenario(t, 'wrapper-limit')
   assert.equal(output.mode, 'wrapper-limit')
@@ -137,18 +106,5 @@ test('validates the complete wrapped runner command line before host verificatio
   assert.equal(output.overError?.name, 'RangeError')
   assert.match(output.overError.message, /32767 UTF-16 code units; Windows allows at most 32766/u)
   assert.equal(output.fittedWrapperLineLength, 32766)
-  assert.deepEqual(events, ['host-probe'])
-})
-
-test('rejects an aborted caller without cancelling shared in-flight host verification', { skip }, t => {
-  const { output, events } = runScenario(t, 'abort-during-verification')
-  assert.equal(output.mode, 'abort-during-verification')
-  assert.equal(output.results.length, 3)
-  assert.equal(output.results[0].status, 'rejected')
-  assert.equal(output.results[0].name, 'AbortError')
-  for (const result of output.results.slice(1)) {
-    assert.equal(result.status, 'fulfilled')
-    assert.equal(result.enforcement, 'partial')
-  }
   assert.deepEqual(events, ['host-probe'])
 })

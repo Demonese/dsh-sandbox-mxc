@@ -1,10 +1,9 @@
 /**
  * Child-process scenario for provider host-preflight failure and cache tests.
  *
- * Usage: node --import fake-mxc-hook.mjs provider-failure-scenario.mjs <mode> <workspace>
+ * Usage: node --import fake-wxc-hook.mjs provider-failure-scenario.mjs <mode> <workspace>
  *
- * Modes: host-unsupported, host-throw, ui-unsupported, concurrent-good,
- * concurrent-failure, wrapper-limit, abort-during-verification.
+ * Modes: host-unsupported, host-throw, ui-unsupported, wrapper-limit.
  */
 import { findDshRuntimeRoot, registerDshPeers } from './dsh-runtime.mjs'
 
@@ -20,10 +19,7 @@ if (runtimeRoot === undefined) {
 }
 registerDshPeers(runtimeRoot)
 
-if (mode !== 'concurrent-good'
-  && mode !== 'concurrent-failure'
-  && mode !== 'wrapper-limit'
-  && mode !== 'abort-during-verification') {
+if (mode !== 'wrapper-limit') {
   globalThis.__DSH_WXC_FAKE__ = { behavior: mode }
 }
 
@@ -38,35 +34,7 @@ try {
   const confine = () => ctx.sandbox.confine(argv, policy)
   let output
 
-  if (mode === 'concurrent-good') {
-    globalThis.__DSH_WXC_FAKE__ = { behavior: 'slow-host' }
-    const results = await Promise.all([0, 1, 2].map(() => confine()))
-    output = {
-      mode,
-      argvs: results.map(result => result.argv),
-      enforcements: results.map(result => result.enforcement),
-    }
-  } else if (mode === 'concurrent-failure') {
-    globalThis.__DSH_WXC_FAKE__ = { behavior: 'slow-host-unsupported' }
-    const errors = await Promise.all([0, 1, 2].map(async () => {
-      try {
-        await confine()
-        return undefined
-      } catch (error) {
-        return { name: error?.name, code: error?.code, message: error?.message }
-      }
-    }))
-    globalThis.__DSH_WXC_FAKE__.behavior = 'good'
-    const second = await confine()
-    globalThis.__DSH_WXC_FAKE__.behavior = 'slow-host-unsupported'
-    const third = await confine()
-    output = {
-      mode,
-      errors,
-      second: { argv: second.argv, enforcement: second.enforcement },
-      third: { argv: third.argv },
-    }
-  } else if (mode === 'wrapper-limit') {
+  if (mode === 'wrapper-limit') {
     globalThis.__DSH_WXC_FAKE__ = { behavior: 'good' }
     const { fileURLToPath } = await import('node:url')
     const { MAX_WINDOWS_COMMAND_LINE_CHARS, toWindowsCommandLine } = await import('../../src/win32-command.js')
@@ -114,26 +82,6 @@ try {
       overError,
       fittedWrapperLineLength: toWindowsCommandLine(fitted.argv).length,
     }
-  } else if (mode === 'abort-during-verification') {
-    const controller = new AbortController()
-    // Abort from inside the shared host probe, simulating a signal that
-    // arrives while verification is in flight. One slow preflight still
-    // must serve the two non-aborted callers.
-    globalThis.__DSH_WXC_FAKE__ = {
-      behavior: 'host-aborts-caller',
-      abort: () => controller.abort(),
-    }
-    const results = await Promise.allSettled([
-      ctx.sandbox.confine(argv, policy, controller.signal),
-      confine(),
-      confine(),
-    ])
-    output = {
-      mode,
-      results: results.map(result => result.status === 'fulfilled'
-        ? { status: 'fulfilled', enforcement: result.value.enforcement }
-        : { status: 'rejected', name: result.reason?.name, code: result.reason?.code }),
-    }
   } else {
     let firstError
     try {
@@ -142,15 +90,13 @@ try {
       firstError = { name: error?.name, code: error?.code, message: error?.message }
     }
 
-    let second
-    let third
     // A failed preflight must not be cached: the next call should preflight
     // again and succeed. A successful preflight must be cached: the third
     // call should skip preflight even while the fake behaves as unsupported.
     globalThis.__DSH_WXC_FAKE__.behavior = 'good'
-    second = await confine()
+    const second = await confine()
     globalThis.__DSH_WXC_FAKE__.behavior = mode
-    third = await confine()
+    const third = await confine()
 
     output = {
       mode,

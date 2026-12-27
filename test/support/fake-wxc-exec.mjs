@@ -84,12 +84,6 @@ function fakeStderr(mode) {
   return ''
 }
 
-function simulateSlowHost(mode) {
-  if (mode === 'slow-host' || mode === 'slow-host-unsupported') {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 200)
-  }
-}
-
 function uiUnsupportedProbe(capability = 'canBlockClipboardRead') {
   return {
     ...goodProbe(),
@@ -102,13 +96,11 @@ function uiUnsupportedProbe(capability = 'canBlockClipboardRead') {
 
 export function probeWxc(config) {
   const mode = behavior()
-  if (mode === 'host-aborts-caller') state().abort?.()
-  simulateSlowHost(mode)
 
   if (config === undefined) {
     log('host-probe')
     if (mode === 'host-throw') throw new Error('fake host probe exploded\nsecond line')
-    if (mode === 'host-unsupported' || mode === 'slow-host-unsupported') {
+    if (mode === 'host-unsupported') {
       return { ...goodProbe(), error: { code: 'unsupported', message: 'fake host is unsupported' } }
     }
     if (mode === 'ui-unsupported') return uiUnsupportedProbe('canBlockInputInjection')

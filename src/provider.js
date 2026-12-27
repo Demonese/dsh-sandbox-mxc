@@ -31,44 +31,12 @@ import { toWindowsCommandLine } from './win32-command.js'
 const runnerPath = fileURLToPath(new URL('../runner.js', import.meta.url))
 
 /**
- * Whether this process already passed the expensive host capability probe.
+ * Whether this process already passed the host capability probe.
  * Host support is process-wide, and Cordis may invoke provider methods with a
  * fresh receiver wrapper, so a module-level flag is the stable cache location.
- * Only success is cached; concurrent cold callers share one in-flight
- * verification, and the runner probes every concrete request.
+ * Only success is cached; the runner probes every concrete request.
  */
 let hostVerified = false
-
-/**
- * In-flight host verification shared by concurrent cold `confine()` calls.
- * It is cleared on both success and failure so a later call can retry after a
- * failure; callers receive their own AbortError checks around the shared work.
- */
-let hostVerification
-
-/**
- * Run the host-level T1 probe at most once at a time.
- *
- * @returns {Promise<void>} resolves after host verification succeeds.
- */
-function verifyHostOnce() {
-  if (hostVerification === undefined) {
-    const verification = (async () => {
-      preflightBaseContainerHost()
-      hostVerified = true
-    })()
-    hostVerification = verification
-    verification.then(
-      () => {
-        if (hostVerification === verification) hostVerification = undefined
-      },
-      () => {
-        if (hostVerification === verification) hostVerification = undefined
-      },
-    )
-  }
-  return hostVerification
-}
 
 /**
  * Custom sandbox provider for Windows. It replaces the built-in `windows-acl`
@@ -117,13 +85,12 @@ export class MxcSandboxProvider extends SandboxProvider {
 
     if (!hostVerified) {
       try {
-        await verifyHostOnce()
+        preflightBaseContainerHost()
+        hostVerified = true
       } catch (error) {
-        signal?.throwIfAborted()
         throw new SandboxUnavailableError(mode, errorDetail(error))
       }
     }
-    signal?.throwIfAborted()
 
     return {
       argv: wrappedArgv,
