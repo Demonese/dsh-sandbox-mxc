@@ -8,23 +8,19 @@ Windows BaseContainer 是一组新的操作系统 API，用于创建受到沙箱
 
 ## 安装
 
-### 通过产物包安装
+npm 包名：`@chuikingshek/dsh-sandbox-mxc`
 
-你可以在 [GitHub Releases 页面](https://github.com/Demonese/dsh-sandbox-mxc/releases) 下载打包好的产物包。
+### 插件页安装
 
-或者将 [当前项目](https://github.com/Demonese/dsh-sandbox-mxc) git clone 到本地，然后执行 `npm install`、`npm run pack:dist`，产物包会保存到 dist 文件夹下。
+打开 DSH 的「插件」页面，点击「添加插件」，输入 `@chuikingshek/dsh-sandbox-mxc`，点击「安装」。安装完成后选择「立即启用」，或稍后在插件页启用。
 
-得到产物包后，你可以在插件管理页面添加插件，要填完整路径。
-
-或者通过命令行安装：
+### 命令行安装
 
 ```powershell
-dsh plugin --profile <profile> add '产物包完整路径，比如 dist/chuikingshek-dsh-sandbox-mxc-0.1.4.tgz'
+dsh plugin --profile <profile> add @chuikingshek/dsh-sandbox-mxc
 ```
 
-### 通过 npm 安装
-
-_暂不支持，我没买硬件密钥， npm 不让我发布上去。_
+需要固定版本时，在包名后追加 `@<version>`（例如 `@0.1.4`）。
 
 ## 功能
 
