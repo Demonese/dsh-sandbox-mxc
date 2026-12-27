@@ -24,10 +24,13 @@ test('builds a child environment with a base64 config and leaves the base untouc
   assert.deepEqual(hostEnv, { BASE: 'keep' })
 })
 
-test('ships the bundled executor and can run the host probe against it', async () => {
+test('ships the bundled executor and can run the host probe against it', t => {
   assert.equal(existsSync(WXC_EXECUTABLE_PATH), true)
   const host = checkWxcHost()
-  if (!host.available) return
+  if (!host.available) {
+    t.skip(host.reason)
+    return
+  }
   assert.doesNotThrow(() => assertRequestProbe(probeWxc()))
 })
 

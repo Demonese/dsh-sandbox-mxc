@@ -75,6 +75,11 @@ test('keeps the MXC SDK as a development dependency only', () => {
   assert.equal(lock.packages['node_modules/@microsoft/mxc-sdk']?.dev, true)
 })
 
+test('has no runtime npm dependencies', () => {
+  assert.equal(pkg.dependencies, undefined, 'package.json must not declare runtime dependencies')
+  assert.equal(lock.packages[''].dependencies, undefined, 'the lockfile root must not declare runtime dependencies')
+})
+
 test('the bundle patch disables the stock sandbox row and inserts the MXC provider', () => {
   const patch = readFileSync(join(root, 'cordis.patch.yml'), 'utf8')
   assert.match(patch, /- id: sandbox\n\s+disabled: true/)
@@ -99,6 +104,7 @@ test('runtime, metadata, and documentation files are present and listed for pack
     'src/t1.js',
     'src/wxc-config.js',
     'src/wxc-exec.js',
+    'src/wxc-failure.js',
     'src/paths.js',
     'src/win32-command.js',
     'src/errors.js',

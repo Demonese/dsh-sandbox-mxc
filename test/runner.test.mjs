@@ -846,7 +846,7 @@ fetch(process.argv[1])
   }
 })
 
-test('runs cmd.exe with inherited stdio', {
+test('runs cmd.exe through the normal-mode runner', {
   skip: windowsSkip || wxcSkip,
 }, async t => {
   const workspace = tempRoot(t)

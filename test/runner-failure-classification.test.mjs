@@ -38,8 +38,8 @@ function runFake(t, behavior, argv = ['cmd.exe', '/c', 'exit', '0'], envExtra = 
       timeout: 30000,
       ...control
         // spawnSync does not accept Node's Windows-only 'overlapped' stdio
-        // mode; this launch never exchanges control bytes before the fake
-        // spawn rejection, so a plain inherited pipe is sufficient here.
+        // mode; none of the fake control-mode cases exchange control bytes,
+        // so a plain inherited pipe is sufficient here.
         ? { stdio: ['ignore', 'pipe', 'pipe', 'ignore', 'ignore', 'ignore', 'ignore', 'pipe'] }
         : {},
     },
