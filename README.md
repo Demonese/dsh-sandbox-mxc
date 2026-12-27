@@ -1,4 +1,4 @@
-# dsh-sandbox-mxc
+# @chuikingshek/dsh-sandbox-mxc
 
 用 Windows BaseContainer 替换 DeepSeek Harness（DSH）在 Windows 上的内置沙箱实现（`@deepseek-ai/dsh-sandbox-windows-acl`）。
 
