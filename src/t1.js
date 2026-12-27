@@ -8,9 +8,9 @@
  *   DSH can report SANDBOX_UNAVAILABLE;
  * - the runner probes every concrete request before launching, enforcing the
  *   selected tier, DACL-augmentation, BaseContainer API, and loopback facts
- *   that the actual workload would receive. This avoids paying the slow
- *   host-discovery cost twice per command while keeping launch-time fail-closed
- *   behavior against a changed or raced host.
+ *   that the actual workload would receive. A successful host probe is cached
+ *   by the provider, while the runner probes each concrete launch config,
+ *   keeping launch-time fail-closed behavior against a changed or raced host.
  *
  * Both probes run the bundled `wxc-exec.exe --probe`. The bundled CLI is the
  * ProcessContainer executor itself, so its tier and capability facts replace

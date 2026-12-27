@@ -10,8 +10,10 @@
  * invocation as SANDBOX_UNAVAILABLE without knowing wxc-exec's JSON dialect.
  *
  * A workload that exits on its own can also attract a diagnostic envelope
- * (for example wxc-exec's STATUS_DLL_INIT_FAILED guidance); its exit code is
- * not one of the CLI error statuses, so it is forwarded unchanged.
+ * (for example wxc-exec's STATUS_DLL_INIT_FAILED guidance) with an exit status
+ * other than 1 or -1; that case is forwarded unchanged. Because classification
+ * uses only the exit status and stderr, a workload that exits with 1 or -1 and
+ * ends stderr with the same envelope is classified as a dispatch failure.
  *
  * Normal-mode stderr is relayed byte-for-byte while its final line is tracked,
  * and control-mode stderr is tapped before the control-frame decoder sees it.
@@ -146,8 +148,10 @@ export function parseWxcDispatchFailure(line) {
 /**
  * Classify a finished wxc-exec result as a dispatch failure when applicable.
  *
- * Only the CLI's own typed-error exit statuses qualify. A workload exit code
- * that merely carries a diagnostic envelope stays a workload exit.
+ * Only exit statuses 1 and 0xFFFFFFFF qualify. Classification is based solely
+ * on the exit status and final stderr line, so a workload that exits with one
+ * of these statuses and emits the same envelope is indistinguishable from a
+ * dispatch failure.
  *
  * @param {unknown} exitCode - wxc-exec's numeric exit code.
  * @param {string | undefined} finalLine - final non-empty stderr line.

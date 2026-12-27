@@ -53,7 +53,8 @@ export class MxcSandboxProvider extends SandboxProvider {
    * @param {readonly string[]} argv - exact argv the caller is about to spawn.
    * @param {import('@deepseek-ai/dsh-sandbox').SandboxPolicy} policy - per-call
    *   file-effect policy.
-   * @param {AbortSignal} [signal] - cancellation while resolving the runner.
+   * @param {AbortSignal} [signal] - abort signal checked before validation and
+   *   probing; the synchronous wxc-exec probe cannot be interrupted.
    * @returns {Promise<import('@deepseek-ai/dsh-sandbox').ConfinedArgv>} the
    *   wrapped argv and enforcement facts.
    */

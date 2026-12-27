@@ -15,11 +15,14 @@
  * caller in `src/control-bridge.js` inside MXC and proxies the inherited fd 7
  * to the bridge over MXC stdio pipes. The provider owns the host probe; the
  * runner probes the exact launch config again so launch-time changes fail
- * closed. Any failure before the command actually runs uses the runner-failure
- * contract in `src/contract.js` (`mxc-runner: ` prefix, exit 127), including a
- * wxc-exec dispatch failure reported through its final stderr error envelope.
- * Failures after the command has started never emit that prefix, so DSH does
- * not misclassify a workload as a startup failure.
+ * closed. Failures before wxc-exec is spawned use the runner-failure contract
+ * in `src/contract.js` (`mxc-runner: ` prefix, exit 127). A wxc-exec dispatch
+ * failure, recognized by exit status 1 or 0xFFFFFFFF and a complete MXC error
+ * envelope on the final stderr line, is normalized to that same contract.
+ * Other failures after spawn use the neutral `mxc: workload lifecycle error:`
+ * diagnostic. Because classification depends only on that exit status and
+ * stderr, a workload that emits the same final envelope on these statuses is
+ * indistinguishable from a dispatch failure.
  */
 import { RUNNER_FAILURE_EXIT, RUNNER_FAILURE_PREFIX } from './src/contract.js'
 import { runBridgedWorkload } from './src/control-proxy.js'
