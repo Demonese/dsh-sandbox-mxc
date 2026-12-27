@@ -1,8 +1,30 @@
 # dsh-sandbox-mxc
 
-用 Microsoft Execution Containers（MXC）**BaseContainer（T1）**替换 DeepSeek Harness（DSH）在 Windows 上的内置沙箱提供方（`windows-acl`）。受限命令通过 MXC ProcessContainer 启动；不满足 T1 条件时一律 fail closed，不回退到未受限执行或其他 backend。
+用 Windows BaseContainer 替换 DeepSeek Harness（DSH）在 Windows 上的内置沙箱实现（`@deepseek-ai/dsh-sandbox-windows-acl`）。
 
-当前版本：`0.1.4`（`@microsoft/mxc-sdk@1.3.0`）。
+Windows BaseContainer 是一组新的操作系统 API，用于创建受到沙箱限制的进程。当前项目通过微软开发的 `@microsoft/mxc-sdk` 抽象层调用 BaseContainer。
+
+**注意：该插件要求 Windows 24H2+ 且尽量更新到最新的月度累积更新，否则 Windows 系统缺少必要的 BaseContainer 功能支持。** 在不支持 BaseContainer 的 Windows 操作系统上会直接报错不支持，不会回退到未受限执行。
+
+## 安装
+
+### 通过产物包安装
+
+你可以在 [GitHub Releases 页面](https://github.com/Demonese/dsh-sandbox-mxc/releases) 下载打包好的产物包。
+
+或者将 [当前项目](https://github.com/Demonese/dsh-sandbox-mxc) git clone 到本地，然后执行 `npm install`、`npm run pack:dist`，产物包会保存到 dist 文件夹下。
+
+得到产物包后，你可以在插件管理页面添加插件，要填完整路径。
+
+或者通过命令行安装：
+
+```powershell
+dsh plugin --profile <profile> add '产物包完整路径，比如 dist/chuikingshek-dsh-sandbox-mxc-0.1.4.tgz'
+```
+
+### 通过 npm 安装
+
+_暂不支持，我没买硬件密钥， npm 不让我发布上去。_
 
 ## 功能
 
@@ -22,16 +44,6 @@
 | Node.js | `^24.22.3 \|\| >=26.13.1`（`engines.node`） |
 | MXC | `@microsoft/mxc-sdk@1.3.0`（精确锁定）；仅 BaseContainer T1；可选 NVX runtime 不需要 |
 | 主机 | Windows 11 24H2+（26H2 ≥ `26300.9550`；以运行时探测为准） |
-
-## 安装
-
-在仓库根目录执行（固定快照安装）：
-
-```powershell
-dsh plugin --profile <profile> add '.\dist\chuikingshek-dsh-sandbox-mxc-0.1.4.tgz'
-```
-
-也可以在隔离的 `DSH_HOME` 中链接本仓库进行验证，或升级/卸载已有安装；完整步骤、目标 profile 的影响和打包产物说明见 [安装与使用](docs/INSTALLATION.md)。
 
 ## 文档
 
