@@ -1,17 +1,19 @@
 # 安装与使用
 
-本文介绍 `@chuikingshek/dsh-sandbox-mxc` 的环境要求、安装、隔离验证、使用、升级与卸载。当前文档对应插件 `0.1.4`（MXC SDK `1.3.0`）。
+本文介绍 `@chuikingshek/dsh-sandbox-mxc` 的环境要求、安装、隔离验证、使用、升级与卸载。插件版本以 `package.json` 为准。
 
-相关文档：[README](../README.md)、[架构与运行流程](ARCHITECTURE.md)、[MXC 接入与实测记录](MXC-INTEGRATION.md)、[设计决策](DECISIONS.md)、[已知限制](LIMITATIONS.md)、[测试与验证](TESTING.md)、[开发与发布](DEVELOPMENT.md)。
+相关文档：[README](../README.md)、[架构与运行流程](ARCHITECTURE.md)、[MXC 执行器与接口](MXC-INTEGRATION.md)、[设计决策](DECISIONS.md)、[已知限制](LIMITATIONS.md)、[测试与验证](TESTING.md)、[开发与发布](DEVELOPMENT.md)。
 
 ## 环境要求
 
 | 项 | 要求 |
 | --- | --- |
-| DSH | `>=0.3.0-rc.1`（`engines.dsh`）；已验证的 DSH 版本范围见 [测试与验证](TESTING.md) 第 1 节 |
+| DSH | `>=0.3.0-rc.1`（`engines.dsh`）；当前测试集验证状态见 [测试与验证](TESTING.md) |
 | Node.js | `^24.22.3 \|\| >=26.13.1`（`engines.node`） |
-| MXC SDK | `@microsoft/mxc-sdk@1.3.0`（精确锁定）；仅使用 ProcessContainer + BaseContainer（T1）；不需要安装可选的 NVX runtime |
-| Host | Windows（`win32`）；MXC ProcessContainer 要求受支持的 Windows 11 24H2+ build（26H2 ≥ `26300.9550`）；CPU 架构仅 x64 或 arm64（微软未提供 32 位 x86 的 `wxc-exec.exe`，其他架构在启动前失败）；是否可用以运行时 host 探测为准 |
+| Host | Windows（`win32`）；Windows 11 24H2+ 并安装对应月度更新；随包 MXC 1.3.0 的 ProcessContainer 门槛为 24H2 ≥ `26100.9278`、25H2 ≥ `26200.9278`、26H2 ≥ `26300.9550`、26H1 ≥ `28000.2804`；CPU 架构仅 x64 或 arm64；是否可用以运行时 host probe 为准 |
+| MXC 执行器 | 随包提供 x64（`bin/wxc-exec.exe`）与 arm64（`bin/arm64/wxc-exec.exe`），来自 `@microsoft/mxc-sdk@1.3.0`；运行时不需要安装 MXC SDK、Node 原生插件或 NVX runtime |
+
+微软未提供 32 位 x86（`ia32`）的 `wxc-exec.exe`；其他 CPU 架构会在启动前报错，不会回退到 x64 或未受限执行。
 
 DSH 的 `danger-full-access` 模式不经过本 provider；若意外传入 `confine()`，会 fail closed。MXC T1 不可用、宿主能力不满足或策略无法强制时，插件不启动工作负载，也不降级到其他 backend。
 
@@ -27,21 +29,19 @@ dsh plugin --profile <profile> add @chuikingshek/dsh-sandbox-mxc
 
 ### 从发布包安装
 
-发布包是固定快照，适合日常使用和可复现验证。`0.1.4` 的发布包名为（由 `npm run pack:dist` 生成，见 [开发与发布](DEVELOPMENT.md)）：
+发布包是固定快照，适合日常使用和可复现验证。`npm run pack:dist` 生成：
 
 ```text
-dist/chuikingshek-dsh-sandbox-mxc-0.1.4.tgz
+dist/chuikingshek-dsh-sandbox-mxc-<version>.tgz
 ```
 
 在仓库根目录安装到指定 profile：
 
 ```powershell
-dsh plugin --profile <profile> add '.\dist\chuikingshek-dsh-sandbox-mxc-0.1.4.tgz'
+dsh plugin --profile <profile> add '.\dist\chuikingshek-dsh-sandbox-mxc-<version>.tgz'
 ```
 
-`dsh plugin --profile <profile> <args...>` 会把参数转发给该 profile 目录中的 pnpm；tarball 安装会记录为 `file:` 依赖。安装后应复测真实 DSH PTC `code run` 端到端（验收状态见 [测试与验证](TESTING.md) 第 7 节）。
-
-`koffi`/`node-pty` 的安装脚本可能被包管理器阻止（是否阻止取决于包管理器及其版本）；可在确认包来源可信后使用 `--ignore-scripts`。本插件不使用 PTY；ProcessContainer、继承 stdio 与真实 DSH 调用不依赖这两个构建脚本（已在构建脚本被阻止的环境中验证）。
+`dsh plugin --profile <profile> <args...>` 会把参数转发给该 profile 目录中的 pnpm；tarball 安装会记录为 `file:` 依赖。安装或升级后可按 [测试与验证](TESTING.md) 第 4 节了解仍需手工确认的项目。
 
 ### 链接本仓库 checkout
 
@@ -55,7 +55,7 @@ dsh plugin --profile <profile> add '<仓库路径>'
 
 ### 在隔离 DSH_HOME 中验证
 
-建议首次使用先在**隔离的 DSH home + 测试 profile** 中验证，不要直接启用日常 profile。以下命令在 Windows PowerShell 下验证过：
+建议首次使用先在**隔离的 DSH home + 测试 profile** 中验证，不要直接启用日常 profile。以下命令用于 Windows PowerShell：
 
 ```powershell
 $dshHome = Join-Path $env:TEMP ("dsh-mxc-test-" + [guid]::NewGuid().ToString('N').Substring(0,8))
@@ -90,13 +90,13 @@ dsh --profile headless --permission-mode workspace-write --approval-policy never
 
 - `workspace-write` 下 workspace 与 `additionalWritableRoots` 都进入进程层可写范围；`read-only` 忽略额外可写根。
 - 额外可写根只接受物理绝对目录；8.3 短路径、符号链接和 UNC 路径会被拒绝。
-- `headless` 使用真实模型时需要 `DEEPSEEK_API_KEY`（启动环境、`<cwd>/.env` 或 `$DSH_HOME/.env`）；Web GUI 中保存的凭据不用于 headless。离线 mock 验证方式见 [测试与验证](TESTING.md)。
+- `headless` 使用真实模型时需要 `DEEPSEEK_API_KEY`（启动环境、`<cwd>/.env` 或 `$DSH_HOME/.env`）；Web GUI 中保存的凭据不用于 headless。离线 mock 验证方式与当前覆盖状态见 [测试与验证](TESTING.md)。
 
 ## 升级与回滚
 
 - 从 npm 升级：重新执行 `dsh plugin --profile <profile> add @chuikingshek/dsh-sandbox-mxc@<version>`（或 `@latest`）；该版本必须已在 npm 发布。
 - 生成新发布包使用 [开发与发布](DEVELOPMENT.md) 中的打包流程；随后再次执行 `dsh plugin --profile <profile> add '.\dist\chuikingshek-dsh-sandbox-mxc-<version>.tgz'` 安装新快照。
-- 升级后应复测真实 DSH PTC `code run` 端到端（验收状态见 [测试与验证](TESTING.md) 第 7 节）。
+- 升级后建议在真实 DSH 会话中复核 `code run`/PTC、拒绝写入与超时取消；这些端到端场景不在当前自动化测试集内，见 [测试与验证](TESTING.md) 与 [已知限制](LIMITATIONS.md)。
 - 需要回滚时，可在停止相关 profile 进程后安装旧的发布包；若不需要该插件，直接移除 bundle 即可恢复内置 `sandbox` 行。
 
 ## 卸载

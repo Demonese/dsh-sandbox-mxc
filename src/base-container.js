@@ -13,8 +13,8 @@
  *   keeping launch-time fail-closed behavior against a changed or raced host.
  *
  * Both probes run the bundled `wxc-exec.exe --probe`. The bundled CLI is the
- * ProcessContainer executor itself, so its tier and capability facts replace
- * the SDK's separate backend-discovery projection.
+ * ProcessContainer executor itself, so its tier and capability facts are the
+ * authoritative T1/UI facts for this package.
  */
 import { errorDetail } from './errors.js'
 import { probeWxc } from './wxc-exec.js'
@@ -54,7 +54,7 @@ export class BaseContainerGuardError extends Error {
 }
 
 /**
- * Validate the portable UI-restriction capabilities that back the fixed
+ * Validate the UI-restriction capabilities that back the fixed
  * default-deny UI posture.
  *
  * @param {unknown} capabilities - `UiCapabilitySupport` from the CLI probe.

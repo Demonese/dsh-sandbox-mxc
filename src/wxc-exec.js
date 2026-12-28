@@ -131,8 +131,8 @@ export function probeWxc(config) {
  *
  * Resolves after Node has spawned the wxc-exec process. Later sandbox startup
  * failures inside wxc-exec surface as that process's exit code and stderr.
- * The returned handle mirrors the subset of the SDK process interface the
- * runner and control proxy use.
+ * The returned handle mirrors the subset of the process interface the runner
+ * and control proxy use.
  *
  * @param {Record<string, unknown>} config - one-shot config.
  * @param {{ stdio?: 'inherit' | 'pipes', captureStderr?: boolean }} [options] - stdio mode;
@@ -150,7 +150,7 @@ export async function spawnWxc(config, { stdio = 'pipes', captureStderr = false 
   const executablePath = resolveWxcExecutablePath()
   const child = spawn(executablePath, ['--config-env'], {
     env: buildWxcEnvironment(config),
-    // The SDK calls this mode 'pipes'; Node's spawn option is 'pipe'.
+    // The runner calls this mode 'pipes'; Node's spawn option is 'pipe'.
     stdio: stdio === 'pipes'
       ? 'pipe'
       : captureStderr

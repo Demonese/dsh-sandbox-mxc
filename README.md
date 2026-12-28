@@ -30,7 +30,7 @@ dsh plugin --profile <profile> add @chuikingshek/dsh-sandbox-mxc
 - **PTC `code run`**：支持 DSH 子进程控制通道（额外继承的 fd 7），控制模式通过容器内 bridge 与 runner 侧 proxy 转发。
 - **平台限制**：bundle 声明仅 `win32`；其他平台跳过本 bundle，内置提供方继续工作。Windows 上随包提供 x64 与 arm64 的 `wxc-exec.exe`，按 CPU 架构选择；不支持 32 位 x86（微软未提供构建）或其他架构。
 
-当前实现固定为 ambient 读、allow-all 网络、无插件 Config Schema，并如实报告 `enforcement: partial`；详细边界见 [已知限制](docs/LIMITATIONS.md)。
+当前实现固定为 ambient 读、allow-all 网络、无插件 Config Schema，并如实报告 `enforcement: partial`；详细边界见 [限制与验证缺口](docs/LIMITATIONS.md)。
 
 ## 系统要求
 
@@ -47,11 +47,11 @@ dsh plugin --profile <profile> add @chuikingshek/dsh-sandbox-mxc
 | --- | --- |
 | [安装与使用](docs/INSTALLATION.md) | 环境要求、安装/升级/回滚/卸载、隔离验证与使用示例 |
 | [架构与运行流程](docs/ARCHITECTURE.md) | provider/runner 结构、策略映射、控制通道、生命周期与失败分类 |
-| [MXC 接入与实测记录](docs/MXC-INTEGRATION.md) | MXC 行为事实、T1 校验、请求构造与 SDK 升级记录 |
-| [设计决策](docs/DECISIONS.md) | D1–D8 已确认决策及与内置 Windows backend 的差异 |
-| [已知限制](docs/LIMITATIONS.md) | 安全/语义限制、已知差异与验证缺口 |
+| [MXC 执行器与接口](docs/MXC-INTEGRATION.md) | 随包执行器来源、T1 校验、行为约束、one-shot 配置与升级重验 |
+| [设计决策](docs/DECISIONS.md) | D1–D9 决策及与内置 Windows backend 的差异 |
+| [限制与验证缺口](docs/LIMITATIONS.md) | 安全/语义限制、已知差异与验证缺口 |
 | [测试与验证](docs/TESTING.md) | 测试方式、覆盖范围与验证记录 |
-| [开发与发布](docs/DEVELOPMENT.md) | 开发命令、打包流程、目录结构、版本历史与升级重验 |
+| [开发与发布](docs/DEVELOPMENT.md) | 开发命令、打包流程、目录结构、当前实现状态与升级重验 |
 
 ## 许可
 

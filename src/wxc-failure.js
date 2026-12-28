@@ -3,17 +3,18 @@
  *
  * wxc-exec's one-shot CLI contract reports a dispatch failure (the request or
  * the process launch failed, rather than the workload exiting on its own) as a
- * typed error exit (1 for a refused request, -1 for a host or runtime fault)
- * whose final non-empty stderr line is a complete
- * `{"error": {"code": ..., "message": ...}}` envelope. The runner maps that
- * back to its own startup-failure contract so DSH keeps classifying the
+ * typed error exit (1 for a refused request, 0xFFFFFFFF for a host or runtime
+ * fault, the unsigned form of -1) whose final non-empty stderr line is a
+ * complete `{"error": {"code": ..., "message": ...}}` envelope. The runner
+ * maps that back to its own startup-failure contract so DSH keeps classifying the
  * invocation as SANDBOX_UNAVAILABLE without knowing wxc-exec's JSON dialect.
  *
  * A workload that exits on its own can also attract a diagnostic envelope
  * (for example wxc-exec's STATUS_DLL_INIT_FAILED guidance) with an exit status
- * other than 1 or -1; that case is forwarded unchanged. Because classification
- * uses only the exit status and stderr, a workload that exits with 1 or -1 and
- * ends stderr with the same envelope is classified as a dispatch failure.
+ * other than 1 or 0xFFFFFFFF; that case is forwarded unchanged. Because
+ * classification uses only the exit status and stderr, a workload that exits
+ * with 1 or 0xFFFFFFFF and ends stderr with the same envelope is classified as
+ * a dispatch failure.
  *
  * Normal-mode stderr is relayed byte-for-byte while its final line is tracked,
  * and control-mode stderr is tapped before the control-frame decoder sees it.

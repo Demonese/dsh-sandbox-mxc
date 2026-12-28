@@ -3,9 +3,9 @@
  * consumed by the bundled `wxc-exec.exe`.
  *
  * The bundled executable is from `@microsoft/mxc-sdk@1.3.0`. Its stable
- * in-process adapter emits contract version `1.0.0` with this field layout;
- * the CLI reads the same contract through `--config-env`. Keep this module in
- * step with the bundled executable when the SDK is upgraded.
+ * one-shot contract version is `1.0.0` with this field layout. The CLI reads
+ * that contract through `--config-env`. Keep this module in step with the
+ * bundled executable when the SDK is upgraded.
  */
 import { randomBytes } from 'node:crypto'
 
@@ -86,8 +86,8 @@ export function buildWxcConfig(request) {
   }
   const filesystem = plainObject(request.filesystem, 'filesystem')
   const network = networkPolicy(request.network)
-  // wxc-exec and the SDK both default an omitted inheritDefaultEnv to false;
-  // omit it when false to keep the wire shape identical to the SDK adapter.
+  // wxc-exec defaults an omitted inheritDefaultEnv to false; omit it when
+  // false to keep the one-shot wire shape minimal.
   const processConfig = {
     commandLine: request.command,
     timeout: request.timeoutMs ?? 0,
