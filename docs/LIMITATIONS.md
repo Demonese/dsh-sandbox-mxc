@@ -20,8 +20,8 @@
 - **Host 探测是同步且不可中断的**：Host 检查通过 `spawnSync` 运行 `wxc-exec --probe`，最长等待 5 秒并限制输出为 4 MiB；`confine()` 开头的 abort signal 检查无法中断正在执行的探测，探测结束后也不再检查同一个 signal。
 - **直接终止 runner 的清理依赖进程/Job 级联**：在 Windows 上，Node/libuv 的全局 kill-on-close Job 直接包含 runner 的子进程 `wxc-exec`；`wxc-exec` 创建的后代不自动加入该 Job，而由 MXC Job 约束。当前自动化验证了直接终止 runner 后工作负载停止与容器 profile/temp 清理，但该结果依赖 Node、libuv 与 `wxc-exec` 的当前行为；任一组件升级后需重验，不能把 JS `finally` 视为强杀时的清理机制。
 - **控制通道的依赖与取舍**：依赖 DSH 以 `"overlapped"` 模式创建并继承 fd 7、插件安装目录在 MXC 只读根下且容器内可读、忽略 target stdin 与 bridge 的额外转发开销（完整说明见 [ARCHITECTURE.md](ARCHITECTURE.md) 6.5）；非 overlapped 的第三方调用方与需要 stdin 的调用方不在支持范围。
-- **调用方环境约束**：`SystemRoot` 与 `LOCALAPPDATA` 必须由调用方、provider 的 Host hint 或用户已知目录解析提供；显式空值拒绝。`TEMP`/`TMP` 不作为 `LOCALAPPDATA` 来源，且调用方传入的 `TEMP`/`TMP` 会被 PSEC 覆盖。
-- **DSH 版本声明与验证范围**：`engines.dsh`/peer 声明 `>=0.3.0-rc.1`；2026-12-28 的完整测试快照使用 DSH `0.4.0-rc.1`（见 [TESTING.md](TESTING.md)）。声明范围内的其他版本未由该 152 项测试集验证；DSH 升级后需重验 fd 7 控制通道、PTC worker 协议、runner failure/denial 分类与 `describe()` 行为。
+- **调用方环境约束**：`SystemRoot` 必须由调用方提供；`LOCALAPPDATA` 缺失时依次使用 provider 的 Host hint 与 runner 的用户已知目录兜底，调用方已提供时以调用方为准；两者的显式空/纯空白值均拒绝。`TEMP`/`TMP` 不作为 `LOCALAPPDATA` 来源，且调用方传入的 `TEMP`/`TMP` 会被 PSEC 覆盖。
+- **DSH 版本声明与验证范围**：`engines.dsh`/peer 声明 `>=0.3.0-rc.1`；DSH 的插件兼容检查在插件 `package.json` 存在 `engines.dsh` 时只按该字段判定（预发布版本也纳入范围匹配），忽略 `peerDependencies`，peer 范围仅在缺少该字段时参与判定。2026-12-28 的完整测试快照使用 DSH `0.4.0-rc.1`（见 [TESTING.md](TESTING.md)）。声明范围内的其他版本未由该 152 项测试集验证；DSH 升级后需重验 fd 7 控制通道、PTC worker 协议、runner failure/denial 分类与 `describe()` 行为。
 - **可写性探测在 T1 下报只读（JDK 与 MXC 的兼容性差异，手工核对）**：T1 的 `readwritePaths` 授权只在容器层生效，插件按契约不写任何 NTFS ACE（`needsDaclAugmentation === false`）；工作负载运行在 AppContainer 令牌下，而 Windows 访问检查要求 DACL 中另有授予容器身份（package SID 或 capability SID）的 ACE 才放行。因此 workspace、额外可写根及其下新建的对象上，`Files.isWritable` 与 Win32 `AccessCheck` 一律判为不可写（`AccessCheck` 对读与执行同样拒绝，但 `Files.isReadable` 仍为真），真实写入却正常。手工核对（MXC `1.3.0`、JDK 25，不计入 2026-12-28 快照；见 [TESTING.md](TESTING.md) 第 4 节）：workspace、`.gradle`、`.m2` 上 `isWritable=false` 且 `Files.write` 成功；容器自己的 `AC`/`AC\Temp`（带 package SID 的完全控制 ACE 与 Low 标签）为 `true`；JDK zipfs 因此把 jar 判为只读，Loom 合并 Minecraft jar 时抛 `ReadOnlyFileSystemException`。Node 的 `fs.accessSync(W_OK)` 不受影响（同一手工核对为真），其他工具的探测行为未系统验证。
 - **上述可写性探测差异不修**：package SID 每轮容器都不同，capability SID 虽跨启动稳定（MXC `1.3.0` 手工核对 5 次启动完全一致，不计入 2026-12-28 快照）但由 MXC 容器共享；让授权对 DACL 可见需要宿主侧写入 ACE，会削弱这些根的按调用策略（含 `read-only`），容器自身也改不了 DACL（`WRITE_DAC` 被拒、`SetNamedSecurityInfo` 静默丢弃）。判定为 JDK 与 MXC 的兼容性问题，不在插件修复范围；需要 JDK/Gradle 类工作负载时在沙箱外运行，或改用内置 `windows-acl`（它把授权写入 DACL，但忽略 `additionalWritableRoots`，见第 2 节）。
 
@@ -41,10 +41,10 @@
 
 - **arm64 实机**：当前没有 arm64 Windows 设备，未在 arm64 上运行真实 MXC 集成、完整测试或 DSH PTC 端到端；仅由单元测试覆盖架构到随包可执行文件的映射、打包哈希与不支持架构的启动前拒绝。arm64 上的 BaseContainer 行为、性能与兼容性仍需实机验证。
 - **真实 DSH PTC `code run` 端到端**：尚未在当前实现上验收。自动化以真实 MXC + 模拟 DSH 形状 fd 7 验证控制通道，并以真实 PTC worker + 测试侧宿主协议覆盖 worker 与中继（见 [TESTING.md](TESTING.md)），但不经过 DSH 宿主侧 PTC runtime：真实 `confine()`/`subprocess.spawn()` 启动链、DSH 私有 runner 的 Job 与 fd 7 句柄继承、DSH 侧超时/取消、打包版 embedded 启动仍未覆盖，不能替代端到端验收。
-- **真实 DSH 会话与 Job 生命周期**：当前 `npm test` 不启动 DSH 宿主进程；DSH Job 超时/取消、真实 OS 控制台信号（Ctrl+C）与 runner 的交互未自动化。自动化覆盖直接终止 runner、控制模式直接终止 runner，以及 fake wxc-exec 的进程内信号模拟。
+- **真实 DSH 会话与 Job 生命周期**：当前 `npm test` 不启动 DSH 宿主进程；DSH Job 超时/取消、真实 OS 控制台信号（Ctrl+C）与 runner 的交互未自动化。自动化覆盖直接终止 runner、控制模式直接终止 runner，以及 fake wxc-exec 的进程内信号模拟。当前 DSH 的 Job owner 在发出 terminate 后不会再响应后续 `SIGKILL`；若私有 runner 卡死且 IPC 未报错，DSH 不会再次强制终止它。DSH 在目标创建（挂起）到加入 Job 的窗口被外部强杀时，也可能遗留挂起的 target。这些是 DSH 上游边界，不由本插件引入。
 - **隔离 headless 端到端**：当前测试集不包含隔离 headless profile 的离线 mock 或真实模型 key 会话；当前实现未重新验证该场景。
 - **真实互联网**：仅验证了容器访问宿主 loopback；网络固定 allow-all 且无 egress 过滤，真实互联网访问未验证。
-- **日常 Web/Desktop profile 的插件展示与升级流程**：插件详情/UI 呈现、后续升级流程及日常使用体验尚未专项验收；隔离 headless 只提供有限的端到端验证。
+- **日常 Web/Desktop profile 的插件展示与升级流程**：插件详情/UI 呈现、后续升级流程及日常使用体验尚未专项验收。
 - **路径与文件系统矩阵**：映射网络驱动器（若以盘符形式出现，会被当作本地盘符处理）、`\\?\Volume{GUID}`、`\\?` 扩展本地路径、长路径、8.3 短路径、非 `C:`/`D:` 盘符等未完整验证。UNC（普通/扩展/大小写、解析到 UNC 的目录符号链接）已 fail closed 并有自动化覆盖；额外根自身为 junction 时被 DSH 拒绝已覆盖；可写根内部创建符号链接/junction 指向外部的重解析点逃逸未做专项验证。
 - **并发与压力**：测试覆盖三并发 profile 隔离；超过 3 个并发或高负载场景未系统验证。
 - **崩溃与启动窗口强杀**：强杀会跳过 `wxc-exec`/MXC 的优雅 teardown；受测的直接终止路径无残留，但不构成崩溃清理的完整保证。DSH 创建→Assign 窗口与 MXC 启动窗口强杀未覆盖。

@@ -300,7 +300,7 @@ DSH 在 Windows 上不把目标直接放进宿主 Job；`dsh-subprocess-local` �
 - 每次调用创建独立的 `wxc-exec` 进程、MXC 容器与容器 profile；provider/runner 没有共享的容器名或守护进程状态。3 个并发工作负载会得到 3 个不同 profile，且写入互相隔离。provider 侧唯一共享状态是 3.3 所述的 host 校验成功缓存。
 - 正常退出时，每轮 profile 被清理；直接终止 runner 时，当前 Node/libuv 与 wxc-exec/MXC Job 的组合会停止工作负载，自动化测试还断言容器 temp/profile 清理完成；控制模式下 target 也随 MXC Job 清理。
 - 强杀会跳过 `wxc-exec`/MXC 的优雅 teardown（例如日志或捕获收尾）；清理保证的边界见 [LIMITATIONS.md](LIMITATIONS.md)。
-- 实验证据与自动化覆盖（三并发 profile 隔离、直接终止 runner 清理、控制模式直接终止清理）见 [TESTING.md](TESTING.md)。
+- 自动化测试覆盖（三并发 profile 隔离、直接终止 runner 清理、控制模式直接终止清理）见 [TESTING.md](TESTING.md)。
 
 ## 8. 相关文档
 
@@ -308,6 +308,6 @@ DSH 在 Windows 上不把目标直接放进宿主 Job；`dsh-subprocess-local` �
 - [INSTALLATION.md](INSTALLATION.md)：安装、卸载、隔离 profile 验证与升级回滚。
 - [MXC-INTEGRATION.md](MXC-INTEGRATION.md)：执行器来源、T1 判定、MXC 行为事实、one-shot 配置与升级重验。
 - [DECISIONS.md](DECISIONS.md)：设计决策及其理由。
-- [LIMITATIONS.md](LIMITATIONS.md)：已知限制、与 DSH 的差异及验证缺口。
+- [LIMITATIONS.md](LIMITATIONS.md)：限制、与 DSH 的差异及验证缺口。
 - [TESTING.md](TESTING.md)：测试套件、结果、覆盖率说明与手工验证范围。
 - [DEVELOPMENT.md](DEVELOPMENT.md)：目录结构、模块职责、打包、实现清单与升级重验清单。

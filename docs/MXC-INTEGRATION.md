@@ -166,9 +166,9 @@ runner（`src/runner-request.js` + `src/wxc-config.js`）为每次调用生成�
 升级 `@microsoft/mxc-sdk` 或替换随包执行器时，按以下顺序处理：
 
 1. 将 `package.json`/`package-lock.json` 的 `@microsoft/mxc-sdk` 精确锁定到目标版本，并确认 `devDependencies` 没有变成运行时依赖；`package.json` 的 `dependencies` 应保持不存在。
-2. 从同一版本的 SDK 包复制 `bin/x64/wxc-exec.exe` 与 `bin/arm64/wxc-exec.exe` 到 `bin/` 与 `bin/arm64/`；用 PE 头核对 x64 `0x8664`、arm64 `0xaa64`，并更新 `test/manifest.test.mjs` 中两份 SHA-256 常量。
-3. 查看新执行器的 `--help` 与 `--probe` 输出，确认 one-shot 契约版本、`--config-env`、`--probe` 退出码、T1 字段、UI 能力字段和错误信封格式仍与 `src/wxc-config.js`、`src/base-container.js`、`src/wxc-failure.js` 一致。若 one-shot schema 变化，同步更新 `buildWxcConfig()` 及测试；不要依赖 SDK 运行时适配。
-4. 在 MXC 沙箱外重跑完整测试，重点复核：host/请求 T1 判定、10 项 UI 能力、`readonlyPaths` 卷根级联读与 `readwritePaths` 不级联、UNC/设备路径拒绝、PSEC 对 `TEMP`/`TMP`/`LOCALAPPDATA` 的重写与清理、loopback 网络、退出码与 dispatch failure 信封、正常退出和直接终止后的 Job/profile 清理、控制通道模式。
+2. 从同一版本的 SDK 包复制 `bin/x64/wxc-exec.exe` 与 `bin/arm64/wxc-exec.exe` 到 `bin/` 与 `bin/arm64/`；用 PE 头核对 x64 `0x8664`、arm64 `0xaa64`，更新 `test/manifest.test.mjs` 中两份 SHA-256 常量，并同步更新本文件第 1 节表格中的大小与 SHA-256（manifest 测试不会检查文档表）。
+3. 查看新执行器的 `--help` 与 `--probe` 输出，确认 one-shot 契约版本、`--config-env`、`--probe` 退出码、T1 字段、UI 能力字段和错误信封格式仍与 `src/wxc-config.js`、`src/base-container.js`、`src/wxc-failure.js` 一致。若 one-shot schema 变化，同步更新 `buildWxcConfig()` 及测试；不要依赖 SDK 运行时适配。同时对照上游 `os-version-support.md` 的 Windows build 门槛，变化时更新 [INSTALLATION.md](INSTALLATION.md) 的环境要求表。
+4. 在 MXC 沙箱外重跑完整测试，重点复核：host/请求 T1 判定、10 项 UI 能力、`readonlyPaths` 卷根级联读与 `readwritePaths` 不级联、UNC/设备路径拒绝、PSEC 对 `TEMP`/`TMP`/`LOCALAPPDATA` 的重写与清理、loopback 网络、退出码与 dispatch failure 信封、正常退出和直接终止后的 Job/profile 清理、控制通道模式，以及 MXC 只读下的 pwsh 语义与 DSH 提示差异（见 [DEVELOPMENT.md](DEVELOPMENT.md) 的 DSH 升级重验清单）。
 5. 在可用的 arm64 Windows 设备上重复 host probe、完整测试、控制通道与清理验证；当前没有 arm64 实机验证记录。
 6. 若同时升级 DSH 或 Node，额外检查 `dsh-subprocess-local` 的 fd 7 创建模式、PTC worker 协议版本与夹具、`describe()`/runner failure 分类。升级后重新运行覆盖率或记录新的验证快照，不沿用旧环境数字。
 

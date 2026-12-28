@@ -8,6 +8,8 @@
 
 仓库的 `npm install` 会安装开发依赖，其中包括精确锁定的 `@microsoft/mxc-sdk@1.3.0`。它只用于提供和比对随包 `wxc-exec.exe` 二进制；插件运行时不加载该 SDK，运行时 npm 依赖为空。
 
+该 SDK 的开发依赖还会带入 `koffi` 与 `node-pty`，其安装脚本可能被包管理器阻止；确认依赖来源可信后可在安装时使用 `--ignore-scripts`。插件运行时与测试均不依赖这两个包的构建产物。
+
 ## 常用命令
 
 ```powershell
@@ -95,7 +97,7 @@ npm stage approve <stage-id>
 | `package.json` | 插件清单：版本、`license`、`engines`、`exports`/`files`、`publishConfig`、`repository`/`homepage`/`bugs`、`scripts`（`test`、`pack:dist`）、`dsh.bundle` 声明与开发依赖（无运行时依赖） |
 | `LICENSE` | MIT 许可文本 |
 
-仓库现有八份 Markdown 文档：根目录的 [README](../README.md)，以及 `docs/` 下的 [安装与使用](INSTALLATION.md)、[架构与运行流程](ARCHITECTURE.md)、[MXC 执行器与接口](MXC-INTEGRATION.md)、[设计决策](DECISIONS.md)、[限制与验证缺口](LIMITATIONS.md)、[测试与验证](TESTING.md)、[开发与发布](DEVELOPMENT.md)。
+项目文档共八份：根目录的 [README](../README.md)，以及 `docs/` 下的 [安装与使用](INSTALLATION.md)、[架构与运行流程](ARCHITECTURE.md)、[MXC 执行器与接口](MXC-INTEGRATION.md)、[设计决策](DECISIONS.md)、[限制与验证缺口](LIMITATIONS.md)、[测试与验证](TESTING.md)、[开发与发布](DEVELOPMENT.md)。仓库另有 `samples/` 下两篇本地验证记录与 `bin/wxc-exec.LICENSE.md` 上游许可文本，不计入这八份。
 
 ## 文档约定
 
@@ -109,7 +111,7 @@ npm stage approve <stage-id>
 - 插件版本以 `package.json` 为准；发布包名由版本号生成，`dist/` 被 git 忽略，不随仓库分发。
 - `@microsoft/mxc-sdk` 仅在 `devDependencies` 中精确锁定为 `1.3.0`；运行时 npm 依赖为空，运行时不需要 SDK。
 - `peerDependencies` 保留 `@deepseek-ai/dsh-sandbox`，由 DSH 宿主提供；`bin/` 包含 x64 与 arm64 两份执行器及上游许可文本。
-- 验证快照、覆盖率说明与手工验证范围见 [测试与验证](TESTING.md)；已知限制与缺口见 [已知限制](LIMITATIONS.md)。
+- 验证快照、覆盖率说明与手工验证范围见 [测试与验证](TESTING.md)；其余限制见 [限制与验证缺口](LIMITATIONS.md)。
 
 ## 实现状态与后续工作
 
@@ -129,7 +131,7 @@ npm stage approve <stage-id>
 - [ ] 在真实 arm64 Windows 设备上运行 host probe、完整测试、控制通道与清理验证。
 - [ ] 真实 DSH PTC `code run` 端到端、DSH 私有 runner 的 Job 超时/取消，以及真实 OS 控制台信号的验收。
 - [ ] 在当前实现上重跑隔离 headless 端到端（离线 mock）与覆盖率，并记录新的验证快照。
-- [ ] 补齐 [已知限制](LIMITATIONS.md) 第 3 节所列验证矩阵（真实互联网、路径/重解析点、崩溃/启动窗口、日常 Web/Desktop profile）。
+- [ ] 补齐 [限制与验证缺口](LIMITATIONS.md) 第 3 节所列验证矩阵（真实互联网、路径/重解析点、崩溃/启动窗口、日常 Web/Desktop profile）。
 - [ ] 评估 MXC 专属 Config Schema（读取范围、额外只读根、网络、deny 列表、内部 timeout 等）；当前为固定决策实现，见 [设计决策](DECISIONS.md) D6。
 - [ ] DSH 上游提供 MXC runner 身份后，再评估 `describe()` 的返回值。
 
@@ -148,6 +150,7 @@ npm stage approve <stage-id>
 3. `test/ptc-worker.test.mjs` 的 worker 解析、版本匹配与协议夹具；真实 worker 宣告 `ready` 协议版本 6，wire 形状或消息格式变化应导致夹具失败。
 4. DSH runner failure/denial 分类、`SandboxUnavailableError` 消息格式与 `--add-dir`/权限模式行为。
 5. DSH 安装内的 peer 版本与 `test/support/dsh-runtime.mjs` 回退解析；如 lockfile 的 dev peer 版本变化，更新相关测试断言。
+6. MXC 只读下 pwsh 的 `LanguageMode`、命名管道/管道 stdio 与 DSH `pwsh` 提示文本的差异（事实见 [LIMITATIONS.md](LIMITATIONS.md) 第 1 节，评估见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) 第 3.7 节）；若引入 `-EncodedCommand`，重验 CLIXML/`-OutputFormat Text`、Windows PowerShell 5.1 回退与长度上限。
 
 升级 Node（尤其是 Windows libuv 子进程管理）时，重验直接终止 runner 后的 `wxc-exec`/MXC Job 清理、stdio 继承、overlapped fd 7 行为与同步子进程限制；升级 Windows 时重验 host probe、UI 能力、卷根级联、PSEC temp/profile 与 Job 清理。
 
@@ -167,5 +170,5 @@ npm stage approve <stage-id>
 - [架构与运行流程](ARCHITECTURE.md)：架构、控制通道与生命周期
 - [MXC 执行器与接口](MXC-INTEGRATION.md)：执行器来源、T1 判定、行为约束与 one-shot 配置
 - [设计决策](DECISIONS.md)：D1–D9 与已知差异
-- [已知限制](LIMITATIONS.md)：完整限制与验证缺口
+- [限制与验证缺口](LIMITATIONS.md)：完整限制与验证缺口
 - [测试与验证](TESTING.md)：测试套件与验证记录

@@ -1,6 +1,6 @@
 # 设计决策
 
-本文记录当前实现采用的固定决策及其理由，以及相对 DSH 内置 Windows backend 的关键差异。实现流程见 [架构与运行流程](ARCHITECTURE.md)，MXC 执行器接口约束见 [MXC 执行器与接口](MXC-INTEGRATION.md)，完整限制与验证缺口见 [已知限制](LIMITATIONS.md)，测试证据见 [测试与验证](TESTING.md)。
+本文记录当前实现采用的固定决策及其理由，以及相对 DSH 内置 Windows backend 的关键差异。实现流程见 [架构与运行流程](ARCHITECTURE.md)，MXC 执行器接口约束见 [MXC 执行器与接口](MXC-INTEGRATION.md)，完整限制见 [限制与验证缺口](LIMITATIONS.md)，测试证据见 [测试与验证](TESTING.md)。
 
 ## 决策记录
 
@@ -13,20 +13,20 @@
 | D3 | 接受只读模式下容器 temp/profile 可写，以及宿主目录上 `ALL_APPLICATION_PACKAGES` 隐式写 ACE 造成的例外，并如实报告 `enforcement: partial`。 | 不生成 deny 项（one-shot 配置固定 `deniedPaths: []`）；`enforcement` 固定为 `partial`。容器 temp/profile 即使 `readwritePaths: []` 仍可写；宿主上带该写 ACE 的目录也可能可写。 |
 | D4 | 在进程层遵守 `additionalWritableRoots`：`workspace-write` 下与 workspace 一起进入可写范围，`read-only` 下按 DSH 语义忽略；只接受物理目录路径，卷根、缺失、非目录或符号链接由 DSH/本插件拒绝。 | `workspace-write` 的 `readwritePaths` 包含 canonical workspace 与额外可写根；`read-only` 的 `readwritePaths` 为空。workspace 或额外根为卷根时，`workspace-write` 下 fail closed（`SandboxInvalidRootError`），不静默放行或截断。 |
 | D5 | 接受 PSEC 每轮容器 temp/profile 替代 DSH per-session 私有 temp：`TEMP`/`TMP`/`LOCALAPPDATA` 重定向到容器 profile，不尝试复刻内置 backend 语义。 | 不设宿主 temp 写授权，不设置 MXC `process.timeout`；完整转发环境变量，`SystemRoot`/`LOCALAPPDATA` 的必填与兜底规则见 [架构与运行流程](ARCHITECTURE.md) 4.1。每轮 profile 不跨调用保留。 |
-| D6 | 不提供插件 Config Schema；读取范围、额外只读根、网络、deny 列表、内部 timeout 均不可配置，固定为 D1–D5。 | 无配置 schema；`additionalWritableRoots` 的进程层支持固定开启。后续若需要最小权限、网络拒绝或 deny 列表，需要重新设计配置与测试（见 [已知限制](LIMITATIONS.md)）。 |
+| D6 | 不提供插件 Config Schema；读取范围、额外只读根、网络、deny 列表、内部 timeout 均不可配置，固定为 D1–D5。 | 无配置 schema；`additionalWritableRoots` 的进程层支持固定开启。后续若需要最小权限、网络拒绝或 deny 列表，需要重新设计配置与测试（见 [限制与验证缺口](LIMITATIONS.md)）。 |
 | D7 | `describe()` 不虚构内置 runner 身份，保持默认实现，返回解析为 `undefined` 的 Promise。 | DSH 的 `SandboxRunner` 目前是封闭联合类型，没有 MXC 身份；待 DSH 上游提供 MXC runner 身份后再评估。 |
 | D8 | 不满足 BaseContainer（T1）条件一律 fail closed，不降级、不回退到未受限执行或其他 backend。 | provider 在返回 argv 前通过随包 `wxc-exec --probe` 校验 host 的 T1 与 10 项 UI 能力，失败时报告 `SandboxUnavailableError`，成功结果缓存于 provider；runner 每次对实际 one-shot 配置执行请求 probe。UI 固定 `ui: { disable: false }`（否则 `node.exe`/`pwsh.exe` 无法启动），其余 UI 字段保持默认拒绝；runner 启动前失败与 `wxc-exec` dispatch failure 归一化为 `mxc-runner:` + 退出码 127。probe 告警仅作可选能力诊断，升级执行器时需复核其语义。`danger-full-access` 不经过 provider，误传同样 fail closed。 |
 | D9 | 运行时直接调用随包 `wxc-exec.exe`，不加载 `@microsoft/mxc-sdk` 或使用进程内 FFI；`x64` 与 `arm64` 随包提供，不支持的架构在启动前失败。 | `src/wxc-exec.js` 按 `process.arch` 选择 `bin/wxc-exec.exe` 或 `bin/arm64/wxc-exec.exe`；one-shot 配置通过 `MXC_CONFIG_BASE64` 与 `--config-env` 传递。SDK 仅作为精确锁定的开发依赖，用于提供经校验的执行器二进制，运行时 npm 依赖为空。 |
 
 ## 与 DSH / 内置 Windows backend 的已知差异
 
-- **额外可写根**：内置 Windows 进程沙箱忽略 `additionalWritableRoots`，DSH 提示文本也如此描述；本插件在进程层实际授予。与提示文本的差异及影响见 [已知限制](LIMITATIONS.md) 第 2 节。
+- **额外可写根**：内置 Windows 进程沙箱忽略 `additionalWritableRoots`，DSH 提示文本也如此描述；本插件在进程层实际授予。与提示文本的差异及影响见 [限制与验证缺口](LIMITATIONS.md) 第 2 节。
 - **temp**：内置 backend 使用 per-session 私有 temp；本插件使用 PSEC 每轮容器 profile，`TEMP`/`TMP`/`LOCALAPPDATA` 被重写且不跨调用保留。
 - **`enforcement: partial`**：与内置 Windows `windows-acl` 类似，但具体缺口来自容器 temp 与 `ALL_APPLICATION_PACKAGES`。
-- **无额外只读根 / deny 配置 / 网络配置**：按 D6 固定；完整差异对比表见 [已知限制](LIMITATIONS.md) 第 2 节。
+- **无额外只读根 / deny 配置 / 网络配置**：按 D6 固定；完整差异对比表见 [限制与验证缺口](LIMITATIONS.md) 第 2 节。
 - **执行器身份**：`describe()` 解析为 `undefined`，不声称 `windows-acl` 或其他内置 runner。
 
-其他与 DSH 提示文本不一致的语义（例如 pwsh 语言模式）及完整限制清单见 [已知限制](LIMITATIONS.md)，本文件不重复。
+其他与 DSH 提示文本不一致的语义（例如 pwsh 语言模式）及完整限制清单见 [限制与验证缺口](LIMITATIONS.md)，本文件不重复。
 
 ## 当前实现边界与非目标
 
@@ -35,7 +35,7 @@
 - 仅使用 `wxc-exec` 的 one-shot 执行路径；不使用 PTY、持久容器、生命周期操作、审计/learning 模式或可选 NVX runtime。
 - 无插件 Config Schema，因而没有额外只读根、deny 列表、网络配置或内部 timeout（见 D6）。
 
-实现流程与模块边界见 [架构与运行流程](ARCHITECTURE.md)，MXC 执行器与接口事实见 [MXC 执行器与接口](MXC-INTEGRATION.md)，安全与验证缺口见 [已知限制](LIMITATIONS.md)，测试证据见 [测试与验证](TESTING.md)。本文件不重复这些内容。
+实现流程与模块边界见 [架构与运行流程](ARCHITECTURE.md)，MXC 执行器与接口事实见 [MXC 执行器与接口](MXC-INTEGRATION.md)，安全与验证缺口见 [限制与验证缺口](LIMITATIONS.md)，测试证据见 [测试与验证](TESTING.md)。本文件不重复这些内容。
 
 ## 相关文档
 
@@ -43,6 +43,6 @@
 - [安装与使用](INSTALLATION.md)：安装、验证、升级与卸载
 - [架构与运行流程](ARCHITECTURE.md)：架构、策略映射、控制通道与生命周期
 - [MXC 执行器与接口](MXC-INTEGRATION.md)：执行器来源、T1 判定、行为约束与 one-shot 配置
-- [已知限制](LIMITATIONS.md)：完整限制与验证缺口
+- [限制与验证缺口](LIMITATIONS.md)：完整限制与验证缺口
 - [测试与验证](TESTING.md)：测试套件与验证记录
 - [开发与发布](DEVELOPMENT.md)：开发、打包与升级重验流程

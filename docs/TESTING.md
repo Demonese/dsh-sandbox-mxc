@@ -134,7 +134,6 @@ node runner.js --policy <base64url-json> -- <argv...>
 - **真实 DSH 集成**：真实 DSH PTC `code run` 端到端、DSH 私有 runner 的 Job 超时/取消、真实 OS 控制台信号（如 Ctrl+C）均未自动化。自动化只覆盖直接终止 runner、控制模式直接终止 runner、fake 执行器的进程内信号模拟，以及第 2.5 节的 PTC worker 中间层。
 - **隔离 headless**：用离线 mock 或真实模型 key 的隔离 headless profile 端到端不在当前测试集内，当前实现未重新验证该场景。
 - **pwsh 行为**：MXC 只读下 `LanguageMode` 为 `FullLanguage`、命名管道服务器与管道 stdio 可用等观察结果为手动核对（MXC `1.3.0`，不计入 2026-12-28 快照）；`pwsh 7` / Windows PowerShell 5.1 的 `-EncodedCommand`/`-OutputFormat Text` 评估结论见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) 第 3.7 节，与 DSH 提示的差异见 [LIMITATIONS.md](LIMITATIONS.md)。
-
 - **JDK 可写性探测**：MXC `1.3.0`、JDK 25 下的 `Files.isWritable`/`AccessCheck` 与真实写入差异、JDK zipfs 影响为手工核对，不计入 2026-12-28 快照，也未纳入当前测试集；观察见 [LIMITATIONS.md](LIMITATIONS.md) 第 1 节。
 - **路径与文件系统矩阵**：映射网络驱动器、`\\?\Volume{GUID}`、扩展本地路径、长路径、8.3 短路径、非 `C:`/`D:` 盘符与可写根内重解析点逃逸未完整验证。
 - **真实互联网与日常 profile**：真实互联网访问、日常 Web/Desktop profile 的插件展示与升级流程未专项验收。

@@ -2,7 +2,7 @@
 
 本文介绍 `@chuikingshek/dsh-sandbox-mxc` 的环境要求、安装、隔离验证、使用、升级与卸载。插件版本以 `package.json` 为准。
 
-相关文档：[README](../README.md)、[架构与运行流程](ARCHITECTURE.md)、[MXC 执行器与接口](MXC-INTEGRATION.md)、[设计决策](DECISIONS.md)、[已知限制](LIMITATIONS.md)、[测试与验证](TESTING.md)、[开发与发布](DEVELOPMENT.md)。
+相关文档：[README](../README.md)、[架构与运行流程](ARCHITECTURE.md)、[MXC 执行器与接口](MXC-INTEGRATION.md)、[设计决策](DECISIONS.md)、[限制与验证缺口](LIMITATIONS.md)、[测试与验证](TESTING.md)、[开发与发布](DEVELOPMENT.md)。
 
 ## 环境要求
 
@@ -90,13 +90,13 @@ dsh --profile headless --permission-mode workspace-write --approval-policy never
 
 - `workspace-write` 下 workspace 与 `additionalWritableRoots` 都进入进程层可写范围；`read-only` 忽略额外可写根。
 - 额外可写根只接受物理绝对目录；8.3 短路径、符号链接和 UNC 路径会被拒绝。
-- `headless` 使用真实模型时需要 `DEEPSEEK_API_KEY`（启动环境、`<cwd>/.env` 或 `$DSH_HOME/.env`）；Web GUI 中保存的凭据不用于 headless。离线 mock 验证方式与当前覆盖状态见 [测试与验证](TESTING.md)。
+- `headless` 使用真实模型时需要 `DEEPSEEK_API_KEY`（启动环境、`<cwd>/.env` 或 `$DSH_HOME/.env`）；Web GUI 中保存的凭据不用于 headless。离线 mock 的当前覆盖状态见 [测试与验证](TESTING.md)。
 
 ## 升级与回滚
 
 - 从 npm 升级：重新执行 `dsh plugin --profile <profile> add @chuikingshek/dsh-sandbox-mxc@<version>`（或 `@latest`）；该版本必须已在 npm 发布。
 - 生成新发布包使用 [开发与发布](DEVELOPMENT.md) 中的打包流程；随后再次执行 `dsh plugin --profile <profile> add '.\dist\chuikingshek-dsh-sandbox-mxc-<version>.tgz'` 安装新快照。
-- 升级后建议在真实 DSH 会话中复核 `code run`/PTC、拒绝写入与超时取消；这些端到端场景不在当前自动化测试集内，见 [测试与验证](TESTING.md) 与 [已知限制](LIMITATIONS.md)。
+- 升级后建议在真实 DSH 会话中复核 `code run`/PTC、拒绝写入与超时取消；这些端到端场景不在当前自动化测试集内，见 [测试与验证](TESTING.md) 与 [限制与验证缺口](LIMITATIONS.md)。
 - 需要回滚时，可在停止相关 profile 进程后安装旧的发布包；若不需要该插件，直接移除 bundle 即可恢复内置 `sandbox` 行。
 
 ## 卸载
@@ -107,4 +107,4 @@ dsh --profile headless --permission-mode workspace-write --approval-policy never
 dsh plugin --profile <profile> remove @chuikingshek/dsh-sandbox-mxc
 ```
 
-移除后内置 `sandbox` 行恢复（`windows-acl` 重新成为 Windows 上的提供方）。安装前请确认该 profile 能接受 [已知限制](LIMITATIONS.md)。
+移除后内置 `sandbox` 行恢复（`windows-acl` 重新成为 Windows 上的提供方）。安装前请确认该 profile 能接受 [限制与验证缺口](LIMITATIONS.md)。
