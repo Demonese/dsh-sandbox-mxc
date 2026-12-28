@@ -1,6 +1,6 @@
 {
   "name": "@chuikingshek/dsh-sandbox-mxc",
-  "version": "0.1.4",
+  "version": "0.2.0",
   "description": "DeepSeek Harness sandbox provider and runner that replace the built-in Windows ACL backend with Microsoft Execution Containers (MXC) BaseContainer (T1) confinement.",
   "license": "MIT",
   "repository": {
