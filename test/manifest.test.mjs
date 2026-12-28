@@ -109,6 +109,7 @@ test('runtime, metadata, and documentation files are present and listed for pack
     'src/win32-command.js',
     'src/errors.js',
     'src/contract.js',
+    'src/prompt.js',
     'cordis.patch.yml',
     'locale/en.json',
     'locale/zh.json',

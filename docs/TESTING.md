@@ -34,6 +34,7 @@ node runner.js --policy <base64url-json> -- <argv...>
 
 - 测试通过 `test/support/dsh-runtime.mjs` 解析 DSH 宿主提供的 peer 包：优先使用 `DSH_INSTALL_DIR` 指向的 `@deepseek-ai/dsh` 包目录（读取其 `package.json` 核对包名）；`DSH_INSTALL_DIR` 未设置或无效时，尝试解析已安装的 `@deepseek-ai/dsh`，仍不可用时回退到由仓库开发依赖解析到的 `@deepseek-ai/dsh-sandbox` 与 `@deepseek-ai/cordis`。回退时使用的 `@deepseek-ai/dsh-sandbox` 由仓库 lockfile 锁定为 `0.3.0-rc.4`（`package.json` 的声明范围为 `>=0.3.0-rc.1`）。
 - 解析到的 peer 通过 Node ESM resolve hook 注入，使测试使用与宿主一致的 peer。找不到可用 DSH 安装且仓库依赖也无法解析时，`findDshRuntimeRoot()` 返回 `undefined`，相关用例以显式 skip 原因跳过；若找到了有效 DSH 安装但其 peer 包不完整，`registerDshPeers()` 会抛错，而不是回退到仓库依赖。
+- `prompt` 的集成用例还需要 DSH 安装内的 `@deepseek-ai/dsh-system-prompt`、`@deepseek-ai/dsh-session-projection` 与 `@deepseek-ai/dsh-session-data-persisted` 包；解析不到时以显式原因跳过。
 - 真实 PTC worker 通过已安装 DSH 的 `@deepseek-ai/dsh-ptc-runtime-node/process` 导出解析（`test/support/ptc-worker-host.mjs`）；该解析方式同时支持 npm 的嵌套 `node_modules` 布局与 npx 把依赖提升到安装根 `node_modules` 的布局，单次运行只覆盖其中一种。解析到的 worker 包版本必须与 DSH 安装版本一致，否则用例以显式原因跳过。
 
 ### 1.2 MXC 集成测试的跳过条件
@@ -89,6 +90,7 @@ node runner.js --policy <base64url-json> -- <argv...>
 - `policy`：拒绝 `read-only` / `workspace-write` 之外的模式；`read-only` 的 ambient 只读根、忽略额外可写根、接受缺失或卷根 workspace 但不授予写；拒绝非绝对、UNC、解析到 UNC 的 workspace；`workspace-write` 映射 canonical workspace 与额外根；缺失/文件/相对/卷根/符号链接额外根由 DSH 或本插件拒绝。
 - `provider`：注册为 `ctx.sandbox` 且 `await ctx.sandbox.describe() === undefined`；映射为 runner argv 与执行事实（`enforcement: partial`、denial 签名、runner failure 规则），并用 DSH 的 `classifyRunnerFailure` / `matchesSignature` 校验 127 与非零分类；每次 `confine()` 读取宿主 `LOCALAPPDATA`（环境变化与缺失值场景）；启动前拒绝不可强制执行策略、卷根写授权、缺失或符号链接额外根（相对额外根由 `policy` 用例覆盖）、无效 argv 与已 abort 的调用；额外根在 `workspace-write` 授予、`read-only` 忽略；写入拒绝测试断言实际观察到 `EPERM`/`EACCES`；provider 包装的 argv 经 runner 真实执行，验证 `workspace-write` 写入成功与 `read-only` 写入被拒。
 - `provider-failure`：通过 `fake-wxc-hook.mjs` 重定向 `src/wxc-exec.js`，验证 host/UI 预检失败报告为 `SANDBOX_UNAVAILABLE`；失败不缓存、成功缓存，失败后可重试并缓存后续成功；完整 wrapper 命令行长度在 host 校验前拒绝。
+- `prompt`：纯函数仅在 `sandbox:policy` 文本含 DSH Windows 专属句时删除该句并改名为 `sandbox:policy:mxc`，其他上下文和文本保持不变；通过真实 DSH `SystemPrompt` 服务验证装配结果、`refreshContext()` 保留改写结果，以及插件卸载后恢复上游原文；并确认 DSH `sandbox-policy` 包仍包含该固定句，防止文案漂移后改写静默失效。
 - `runner-failure-classification`：通过同一 fake hook 验证启动后的 `wait` 失败/非法结果归为生命周期错误而非启动失败；正常 `wait` 后 `dispose` 抛错仍保留工作负载退出码；fake `spawn` 拒绝、请求 probe 拒绝、probe UI 能力失败仍归入启动失败；空必填环境在 probe 前拒绝；PTC 最小环境在 provider 提供 Host hint 时可启动；模拟信号在 spawn 期间杀掉 fake 工作负载、kill 失败被吞掉且仍转发退出码；工作负载退出 127 不添加启动失败前缀；退出码 `1`/`0xFFFFFFFF` 的完整信封归一化为启动失败，而非信封/错误退出码/零退出不误分类；控制模式 fake dispatch failure 也归一化；控制模式 fake spawn 拒绝时关闭继承的控制 socket。
 
 ### 2.4 真实 MXC 集成测试
@@ -116,7 +118,7 @@ node runner.js --policy <base64url-json> -- <argv...>
 
 | 命令 / 模式 | 环境 | 结果 | 耗时 |
 | --- | --- | --- | --- |
-| `npm test`（2026-12-28） | MXC 执行器来自 `@microsoft/mxc-sdk@1.3.0` 的随包 x64 二进制；DSH `0.4.0-rc.1`（npx 安装布局）；Node `v26.15.0`；npm `12.2.3`；Windows 11 26H2 build `26300.10253`（x64）；MXC 沙箱外 | 152 pass / 0 fail / 0 skip | 约 26.5 秒 |
+| `npm test`（2026-12-28） | MXC 执行器来自 `@microsoft/mxc-sdk@1.3.0` 的随包 x64 二进制；DSH `0.4.0-rc.1`（npx 安装布局）；Node `v26.15.0`；npm `12.2.3`；Windows 11 26H2 build `26300.10253`（x64）；MXC 沙箱外 | 156 pass / 0 fail / 0 skip | 约 31 秒 |
 
 完整测试在 MXC 沙箱外运行。
 
@@ -124,7 +126,7 @@ node runner.js --policy <base64url-json> -- <argv...>
 
 ### 3.1 覆盖率
 
-2026-12-28 的 152 项测试快照尚未包含覆盖率运行，因此不给出覆盖率百分比基线；覆盖率命令见第 1 节。`--experimental-test-coverage` 会向 Node 子进程注入 `NODE_V8_COVERAGE`；测试仅在覆盖率模式下忽略受限工作负载无法写宿主 coverage 目录所产生的 stderr 噪声，其余 stderr 仍逐字断言。`control-bridge.js` 在 MXC 容器内由工作负载执行，不计入宿主 V8 coverage 报告；其行为由真实 MXC 集成测试覆盖。
+2026-12-28 的 156 项测试快照尚未包含覆盖率运行，因此不给出覆盖率百分比基线；覆盖率命令见第 1 节。`--experimental-test-coverage` 会向 Node 子进程注入 `NODE_V8_COVERAGE`；测试仅在覆盖率模式下忽略受限工作负载无法写宿主 coverage 目录所产生的 stderr 噪声，其余 stderr 仍逐字断言。`control-bridge.js` 在 MXC 容器内由工作负载执行，不计入宿主 V8 coverage 报告；其行为由真实 MXC 集成测试覆盖。
 
 ## 4. 手动核对与未自动化
 
@@ -144,6 +146,6 @@ node runner.js --policy <base64url-json> -- <argv...>
 - [README](../README.md)：项目概览与入口
 - [ARCHITECTURE.md](ARCHITECTURE.md)：架构、控制通道、生命周期与失败分类
 - [MXC-INTEGRATION.md](MXC-INTEGRATION.md)：MXC 执行器、T1 校验、行为约束与 one-shot 配置
-- [DECISIONS.md](DECISIONS.md)：D1–D9 决策与已知差异
+- [DECISIONS.md](DECISIONS.md)：D1–D10 决策与已知差异
 - [LIMITATIONS.md](LIMITATIONS.md)：安全/语义限制与验证缺口
 - [DEVELOPMENT.md](DEVELOPMENT.md)：开发命令、打包与升级重验流程

@@ -71,6 +71,7 @@ npm stage approve <stage-id>
 | `runner.js` | MXC runner 入口：CLI → payload → request → one-shot 配置 → probe → 信号处理 → 直接启动 `wxc-exec`（普通/控制模式）→ wait 或 bridge proxy → dispatch failure 判定 → exitCode → 释放 |
 | `src/provider.js` | `confine()`：策略映射、argv/完整 wrapper 校验、同步 host T1 探测与成功缓存、返回 runner argv/执行事实 |
 | `src/policy.js` | DSH `SandboxPolicy` → runner payload；ambient 盘符根、workspace/额外根、卷根与 UNC 拒绝 |
+| `src/prompt.js` | 模型上下文 `sandbox:policy` 文本对齐：移除 DSH Windows 专属句并在改写时改名为 `sandbox:policy:mxc`，使 `refreshContext` 保留改写结果 |
 | `src/runner-policy.js` | payload v1 schema、base64url 编解码、大小上限、模式不变量 |
 | `src/runner-cli.js` | 严格解析 `--policy <payload> -- <argv...>` |
 | `src/runner-request.js` | runner 侧 MXC 请求构建：cwd、写路径物理校验、环境、UI/网络、命令序列化、控制 bridge 包装 |
@@ -121,6 +122,7 @@ npm stage approve <stage-id>
 - x64/arm64 架构选择与不支持架构的启动前失败；两份二进制的固定哈希校验。
 - provider/runner 两层 T1 与 10 项 UI 能力校验；provider 同步 host probe 成功缓存；runner 对实际 one-shot 配置复验。
 - DSH `read-only` / `workspace-write` 策略映射、ambient 读、额外可写根、卷根/UNC/物理路径约束。
+- 模型上下文中的额外可写根提示对齐：移除 DSH 的 Windows 专属句，使提示文本与 macOS/Linux 一致（见 D10）。
 - `LOCALAPPDATA` Host hint 与已知目录兜底、最小环境启动、PSEC temp/profile 处理。
 - DSH fd 7 控制通道的容器内 bridge 与 runner 侧 proxy，以及真实 PTC worker 的中间层自动化。
 - wxc-exec dispatch failure 的退出码/最终 stderr 信封识别与归一化，以及 stderr 超长最终行的回归覆盖。
@@ -148,7 +150,7 @@ npm stage approve <stage-id>
 1. `SandboxProvider`/`ConfinedArgv` 接口、`SandboxInvalidRootError`、`classifyRunnerFailure`/`matchesSignature` 与 `describe()`/headless JSON 行为。
 2. `dsh-subprocess-local` 的 fd 7 创建模式（当前为 `"overlapped"`）、`DSH_SUBPROCESS_CONTROL=pipe` marker、PTC worker 启动环境与 argv、`openInheritedControlChannel` 的 fd 编号；若 DSH 改变控制管道实现，调整 bridge/proxy 并重跑 PTC 端到端。
 3. `test/ptc-worker.test.mjs` 的 worker 解析、版本匹配与协议夹具；真实 worker 宣告 `ready` 协议版本 6，wire 形状或消息格式变化应导致夹具失败。
-4. DSH runner failure/denial 分类、`SandboxUnavailableError` 消息格式与 `--add-dir`/权限模式行为。
+4. DSH runner failure/denial 分类、`SandboxUnavailableError` 消息格式、`--add-dir`/权限模式行为，以及 `sandbox:policy` 提示文本中的 Windows 专属句是否仍与 `src/prompt.js` 匹配。
 5. DSH 安装内的 peer 版本与 `test/support/dsh-runtime.mjs` 回退解析；如 lockfile 的 dev peer 版本变化，更新相关测试断言。
 6. MXC 只读下 pwsh 的 `LanguageMode`、命名管道/管道 stdio 与 DSH `pwsh` 提示文本的差异（事实见 [LIMITATIONS.md](LIMITATIONS.md) 第 1 节，评估见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) 第 3.7 节）；若引入 `-EncodedCommand`，重验 CLIXML/`-OutputFormat Text`、Windows PowerShell 5.1 回退与长度上限。
 
@@ -169,6 +171,6 @@ npm stage approve <stage-id>
 - [安装与使用](INSTALLATION.md)：安装、验证、升级与卸载
 - [架构与运行流程](ARCHITECTURE.md)：架构、控制通道与生命周期
 - [MXC 执行器与接口](MXC-INTEGRATION.md)：执行器来源、T1 判定、行为约束与 one-shot 配置
-- [设计决策](DECISIONS.md)：D1–D9 与已知差异
+- [设计决策](DECISIONS.md)：D1–D10 与已知差异
 - [限制与验证缺口](LIMITATIONS.md)：完整限制与验证缺口
 - [测试与验证](TESTING.md)：测试套件与验证记录

@@ -1,6 +1,6 @@
 # 架构与运行流程
 
-本文面向维护者，说明 `@chuikingshek/dsh-sandbox-mxc` 的目标边界、DSH seam 接入、策略映射（本文是该主题的规范来源）、runner 执行、DSH 子进程控制通道与生命周期模型。范围只覆盖 `ctx.sandbox` seam；`sandbox-policy`、`pwsh-sandbox`、`fs-sandbox` 等消费者保持原样。运行时只调用随包提供的 `wxc-exec.exe`；`@microsoft/mxc-sdk` 仅作为开发依赖用于提供并校验哈希固定的执行器，不在运行时加载 SDK 或使用其 FFI。验证记录见 [TESTING.md](TESTING.md)，版本与发布流程见 [DEVELOPMENT.md](DEVELOPMENT.md)，相关文档见文末。
+本文面向维护者，说明 `@chuikingshek/dsh-sandbox-mxc` 的目标边界、DSH seam 接入、策略映射（本文是该主题的规范来源）、runner 执行、DSH 子进程控制通道与生命周期模型。范围覆盖 `ctx.sandbox` seam 与模型上下文中的 `sandbox:policy` 提示文本对齐；`sandbox-policy`、`pwsh-sandbox`、`fs-sandbox` 等消费者保持原样。运行时只调用随包提供的 `wxc-exec.exe`；`@microsoft/mxc-sdk` 仅作为开发依赖用于提供并校验哈希固定的执行器，不在运行时加载 SDK 或使用其 FFI。验证记录见 [TESTING.md](TESTING.md)，版本与发布流程见 [DEVELOPMENT.md](DEVELOPMENT.md)，相关文档见文末。
 
 ## 1. 目标与边界
 
@@ -90,6 +90,16 @@ DSH base 中与 sandbox seam 相关的行为：`sandbox`（`@deepseek-ai/dsh-san
 DSH 消费者先按 rule 检查退出码门，再对 stderr 的非 informational 行做大小写不敏感匹配：runner failure 要求退出码与 fatal signature 同时命中；denial 仅在非零退出且某条 stderr 行匹配签名时成立。工作负载自身退出 127 不带前缀，因此不会被误判为启动失败（判定细节见 5.2）。命中该 rule 的 runner 启动前失败（以及从 `wxc-exec` dispatch failure 归一化出的启动失败）由 DSH 归类为 `SANDBOX_UNAVAILABLE`（`SandboxUnavailableError`）；原始 `wxc-exec` 诊断已先转发到 stderr，并以单行 `mxc-runner:` 收尾。
 
 `enforcement: "partial"` 是事实而非保守声明：只读模式下容器 temp/profile 仍可写，且宿主目录上 `ALL_APPLICATION_PACKAGES` 隐式写 ACE 可能造成额外可写；这些例外不随调用变化，因此固定报告 `partial`。
+
+### 3.5 模型提示文本对齐
+
+DSH 的 `sandbox-policy` 在没有额外可写根时给出的 `sandbox:policy` 上下文与 macOS/Linux 相同；当 `workspace-write` 带 `additionalWritableRoots` 时，它在文本中追加 Windows 专属句 `On Windows, these additional grants apply to file tools only, not sandboxed processes.`。本插件在进程层实际授予额外根，因此 `MxcSandboxProvider` 在构造时以 `prepend: true` 注册 `system-prompt/assemble` waterfall 监听，调用 `alignSandboxPolicyPrompt()`（`src/prompt.js`）：
+
+- 仅当 `sandbox:policy` 上下文文本包含该固定句时删除该句，并把上下文条目的 `name` 改为 `sandbox:policy:mxc`；
+- 其他上下文、其他模式以及不含该句的 `workspace-write` 文本保持不变；
+- 改名避免后续 `refreshContext()` 按注册名重新解析 `sandbox:policy` provider 并用上游原文覆盖改写结果；`refreshContext()` 对未注册的上下文名保留装配结果。
+
+模型可见文本因此与 macOS/Linux 一致。代价是改写场景下的运行时上下文归属名称变为 `sandbox:policy:mxc`；固定句依赖 DSH 当前文案，DSH 升级后需重验。`systemPrompt` 未挂载时监听器不会收到事件，不影响执行器路径。
 
 ## 4. 策略映射与 runner payload
 

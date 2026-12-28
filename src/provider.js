@@ -27,6 +27,7 @@ import { buildRunnerPolicy } from './policy.js'
 import { POLICY_FLAG, encodeRunnerPolicy } from './runner-policy.js'
 import { preflightBaseContainerHost } from './base-container.js'
 import { toWindowsCommandLine } from './win32-command.js'
+import { alignSandboxPolicyPrompt } from './prompt.js'
 
 const runnerPath = fileURLToPath(new URL('../runner.js', import.meta.url))
 
@@ -43,6 +44,17 @@ let hostVerified = false
  * backend behind `ctx.sandbox`.
  */
 export class MxcSandboxProvider extends SandboxProvider {
+  /**
+   * Register the provider and its model-prompt alignment listener.
+   * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+   */
+  constructor(ctx) {
+    super(ctx)
+    ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
+      return alignSandboxPolicyPrompt(await next())
+    }, { prepend: true })
+  }
+
   /**
    * Wrap `argv` for confinement under `policy`.
    *
