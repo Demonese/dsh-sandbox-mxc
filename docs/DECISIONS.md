@@ -17,11 +17,11 @@
 | D7 | `describe()` 不虚构内置 runner 身份，保持默认实现，返回解析为 `undefined` 的 Promise。 | DSH 的 `SandboxRunner` 目前是封闭联合类型，没有 MXC 身份；待 DSH 上游提供 MXC runner 身份后再评估。 |
 | D8 | 不满足 BaseContainer（T1）条件一律 fail closed，不降级、不回退到未受限执行或其他 backend。 | provider 在返回 argv 前通过随包 `wxc-exec --probe` 校验 host 的 T1 与 10 项 UI 能力，失败时报告 `SandboxUnavailableError`，成功结果缓存于 provider；runner 每次对实际 one-shot 配置执行请求 probe。UI 固定 `ui: { disable: false }`（否则 `node.exe`/`pwsh.exe` 无法启动），其余 UI 字段保持默认拒绝；runner 启动前失败与 `wxc-exec` dispatch failure 归一化为 `mxc-runner:` + 退出码 127。probe 告警仅作可选能力诊断，升级执行器时需复核其语义。`danger-full-access` 不经过 provider，误传同样 fail closed。 |
 | D9 | 运行时直接调用随包 `wxc-exec.exe`，不加载 `@microsoft/mxc-sdk` 或使用进程内 FFI；`x64` 与 `arm64` 随包提供，不支持的架构在启动前失败。 | `src/wxc-exec.js` 按 `process.arch` 选择 `bin/wxc-exec.exe` 或 `bin/arm64/wxc-exec.exe`；one-shot 配置通过 `MXC_CONFIG_BASE64` 与 `--config-env` 传递。SDK 仅作为精确锁定的开发依赖，用于提供经校验的执行器二进制，运行时 npm 依赖为空。 |
-| D10 | 在模型上下文中对齐额外可写根的提示文本：仅当 DSH 的 `sandbox:policy` 文本含 Windows 专属句时移除该句，并把上下文条目改名为 `sandbox:policy:mxc`，使后续 `refreshContext` 不再用上游注册的 provider 原文覆盖；其他模式或无额外根时保持原文。 | `src/prompt.js` 实现固定句匹配与改写；`src/provider.js` 在构造时以 `prepend` 注册 `system-prompt/assemble` waterfall 监听。模型可见文本与 macOS/Linux 一致；固定句依赖 DSH 当前文案，DSH 升级后需重验；改写场景下的上下文归属名称为 `sandbox:policy:mxc`。 |
+| D10 | 在模型上下文中对齐额外可写根的提示文本：仅当 DSH 的 `sandbox:policy` 文本含描述 Windows 额外可写根限制的固定句时移除该句，并把上下文条目改名为 `sandbox:policy:mxc`，使后续 `refreshContext` 不再用上游注册的 provider 原文覆盖；其他模式或无额外根时保持原文。 | `src/prompt.js` 实现固定句匹配与改写；`src/provider.js` 在构造时以 `prepend` 注册 `system-prompt/assemble` waterfall 监听。移除后 Windows 模型不再收到这条只适用于内置沙箱的限制说明；macOS/Linux 的 DSH 原生文本仍包含该句，额外可写根的进程层语义与其他平台对齐；固定句依赖 DSH 当前文案，DSH 升级后需重验；改写场景下的上下文归属名称为 `sandbox:policy:mxc`。 |
 
 ## 与 DSH / 内置 Windows backend 的已知差异
 
-- **额外可写根**：内置 Windows 进程沙箱忽略 `additionalWritableRoots`，DSH 上游提示文本也称这些授权只对文件工具生效；本插件在进程层实际授予，并通过 D10 移除模型上下文中的 Windows 专属句，使提示文本与 macOS/Linux 一致。其他差异见 [限制与验证缺口](LIMITATIONS.md) 第 2 节。
+- **额外可写根**：内置 Windows 进程沙箱忽略 `additionalWritableRoots`，DSH 上游提示文本也称这些授权只对文件工具生效；本插件在进程层实际授予，并通过 D10 移除模型上下文中描述该限制的固定句，使 Windows 上的提示不再与进程层实际授权矛盾（macOS/Linux 原生文本仍包含该句）。其他差异见 [限制与验证缺口](LIMITATIONS.md) 第 2 节。
 - **temp**：内置 backend 使用 per-session 私有 temp；本插件使用 PSEC 每轮容器 profile，`TEMP`/`TMP`/`LOCALAPPDATA` 被重写且不跨调用保留。
 - **`enforcement: partial`**：与内置 Windows `windows-acl` 类似，但具体缺口来自容器 temp 与 `ALL_APPLICATION_PACKAGES`。
 - **无额外只读根 / deny 配置 / 网络配置**：按 D6 固定；完整差异对比表见 [限制与验证缺口](LIMITATIONS.md) 第 2 节。

@@ -21,7 +21,7 @@
 - **直接终止 runner 的清理依赖进程/Job 级联**：在 Windows 上，Node/libuv 的全局 kill-on-close Job 直接包含 runner 的子进程 `wxc-exec`；`wxc-exec` 创建的后代不自动加入该 Job，而由 MXC Job 约束。当前自动化验证了直接终止 runner 后工作负载停止与容器 profile/temp 清理，但该结果依赖 Node、libuv 与 `wxc-exec` 的当前行为；任一组件升级后需重验，不能把 JS `finally` 视为强杀时的清理机制。
 - **控制通道的依赖与取舍**：依赖 DSH 以 `"overlapped"` 模式创建并继承 fd 7、插件安装目录在 MXC 只读根下且容器内可读、忽略 target stdin 与 bridge 的额外转发开销（完整说明见 [ARCHITECTURE.md](ARCHITECTURE.md) 6.5）；非 overlapped 的第三方调用方与需要 stdin 的调用方不在支持范围。
 - **调用方环境约束**：`SystemRoot` 必须由调用方提供；`LOCALAPPDATA` 缺失时依次使用 provider 的 Host hint 与 runner 的用户已知目录兜底，调用方已提供时以调用方为准；两者的显式空/纯空白值均拒绝。`TEMP`/`TMP` 不作为 `LOCALAPPDATA` 来源，且调用方传入的 `TEMP`/`TMP` 会被 PSEC 覆盖。
-- **DSH 版本声明与验证范围**：`engines.dsh`/peer 声明 `>=0.3.0-rc.1`；DSH 的插件兼容检查在插件 `package.json` 存在 `engines.dsh` 时只按该字段判定（预发布版本也纳入范围匹配），忽略 `peerDependencies`，peer 范围仅在缺少该字段时参与判定。2026-12-28 的完整测试快照使用 DSH `0.4.0-rc.1`（见 [TESTING.md](TESTING.md)）。声明范围内的其他版本未由该 156 项测试集验证；DSH 升级后需重验 fd 7 控制通道、PTC worker 协议、runner failure/denial 分类、`describe()` 行为，以及 `sandbox:policy` 提示文本中的 Windows 专属句是否仍与 `src/prompt.js` 匹配。
+- **DSH 版本声明与验证范围**：`engines.dsh`/peer 声明 `>=0.3.0-rc.1`；DSH 的插件兼容检查在插件 `package.json` 存在 `engines.dsh` 时只按该字段判定（预发布版本也纳入范围匹配），忽略 `peerDependencies`，peer 范围仅在缺少该字段时参与判定。2026-12-28 的完整测试快照覆盖 DSH `0.3.0-rc.5` 与 `0.4.0-rc.1`（两组各 156 项，见 [TESTING.md](TESTING.md)）。声明范围内的其他版本仍未由这 156 项测试集验证；DSH 升级后需重验 fd 7 控制通道、PTC worker 协议、runner failure/denial 分类、`describe()` 行为，以及 `sandbox:policy` 提示文本中描述 Windows 额外可写根限制的固定句是否仍与 `src/prompt.js` 匹配。
 - **可写性探测在 T1 下报只读（JDK 与 MXC 的兼容性差异，手工核对）**：T1 的 `readwritePaths` 授权只在容器层生效，插件按契约不写任何 NTFS ACE（`needsDaclAugmentation === false`）；工作负载运行在 AppContainer 令牌下，而 Windows 访问检查要求 DACL 中另有授予容器身份（package SID 或 capability SID）的 ACE 才放行。因此 workspace、额外可写根及其下新建的对象上，`Files.isWritable` 与 Win32 `AccessCheck` 一律判为不可写（`AccessCheck` 对读与执行同样拒绝，但 `Files.isReadable` 仍为真），真实写入却正常。手工核对（MXC `1.3.0`、JDK 25，不计入 2026-12-28 快照；见 [TESTING.md](TESTING.md) 第 4 节）：workspace、`.gradle`、`.m2` 上 `isWritable=false` 且 `Files.write` 成功；容器自己的 `AC`/`AC\Temp`（带 package SID 的完全控制 ACE 与 Low 标签）为 `true`；JDK zipfs 因此把 jar 判为只读，Loom 合并 Minecraft jar 时抛 `ReadOnlyFileSystemException`。Node 的 `fs.accessSync(W_OK)` 不受影响（同一手工核对为真），其他工具的探测行为未系统验证。
 - **上述可写性探测差异不修**：package SID 每轮容器都不同，capability SID 虽跨启动稳定（MXC `1.3.0` 手工核对 5 次启动完全一致，不计入 2026-12-28 快照）但由 MXC 容器共享；让授权对 DACL 可见需要宿主侧写入 ACE，会削弱这些根的按调用策略（含 `read-only`），容器自身也改不了 DACL（`WRITE_DAC` 被拒、`SetNamedSecurityInfo` 静默丢弃）。判定为 JDK 与 MXC 的兼容性问题，不在插件修复范围；需要 JDK/Gradle 类工作负载时在沙箱外运行，或改用内置 `windows-acl`（它把授权写入 DACL，但忽略 `additionalWritableRoots`，见第 2 节）。
 
@@ -31,7 +31,7 @@
 
 | 项目 | DSH 内置 Windows backend（`windows-acl`） | 本插件（MXC BaseContainer T1） |
 | --- | --- | --- |
-| 额外可写根 | 进程沙箱不授予 `additionalWritableRoots`；DSH 上游提示文本称这些授权只对文件工具生效 | `workspace-write` 下通过 `readwritePaths` 在进程层授予 workspace 与额外可写根；`read-only` 忽略额外根；插件从模型上下文中移除 DSH 的 Windows 专属句，使提示文本与 macOS/Linux 一致（上下文归属名在该场景为 `sandbox:policy:mxc`；固定句依赖 DSH 文案，升级需重验） |
+| 额外可写根 | 进程沙箱不授予 `additionalWritableRoots`；DSH 上游提示文本称这些授权只对文件工具生效 | `workspace-write` 下通过 `readwritePaths` 在进程层授予 workspace 与额外可写根；`read-only` 忽略额外根；插件从模型上下文中移除 DSH 描述 Windows 额外可写根限制的固定句，避免提示与进程层实际授权矛盾（macOS/Linux 的 DSH 原生文本仍包含该句；上下文归属名在该场景为 `sandbox:policy:mxc`；固定句依赖 DSH 文案，升级需重验） |
 | temp | 每会话私有 temp 目录并通过 ACL 授权 | 每轮容器 profile 重写 `TEMP`/`TMP`/`LOCALAPPDATA`，跨调用不保留；只读下容器 temp 仍可写 |
 | `enforcement` | `windows-acl` 报告 `partial` | 固定报告 `partial`；具体缺口为容器 temp 与 `ALL_APPLICATION_PACKAGES` 隐式写 ACE |
 | 额外只读根 / deny / 网络配置 | DSH 策略不提供这些配置；内置 Windows backend 不限制网络 | 无插件 Config Schema：读取范围、额外只读根、deny、网络、内部 timeout 均固定；网络固定 allow-all |
@@ -48,8 +48,8 @@
 - **路径与文件系统矩阵**：映射网络驱动器（若以盘符形式出现，会被当作本地盘符处理）、`\\?\Volume{GUID}`、`\\?` 扩展本地路径、长路径、8.3 短路径、非 `C:`/`D:` 盘符等未完整验证。UNC（普通/扩展/大小写、解析到 UNC 的目录符号链接）已 fail closed 并有自动化覆盖；额外根自身为 junction 时被 DSH 拒绝已覆盖；可写根内部创建符号链接/junction 指向外部的重解析点逃逸未做专项验证。
 - **并发与压力**：测试覆盖三并发 profile 隔离；超过 3 个并发或高负载场景未系统验证。
 - **崩溃与启动窗口强杀**：强杀会跳过 `wxc-exec`/MXC 的优雅 teardown；受测的直接终止路径无残留，但不构成崩溃清理的完整保证。DSH 创建→Assign 窗口与 MXC 启动窗口强杀未覆盖。
-- **MXC / DSH / Node 升级回归**：2026-12-28 的验证使用 `@microsoft/mxc-sdk@1.3.0` 的随包执行器、DSH `0.4.0-rc.1`、Node `v26.15.0` 与 Windows 11 26H2 的单个环境快照；后续升级仍需重验 host/request probe、T1/UI 能力、卷根级联、容器 temp、Job 清理、dispatch failure 分类、控制通道与全套测试。重验清单见 [DEVELOPMENT.md](DEVELOPMENT.md)，执行器升级步骤见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) 第 5 节。
-- **覆盖率**：2026-12-28 的 156 项测试快照尚未包含覆盖率运行；覆盖率命令见 [TESTING.md](TESTING.md)，不沿用其他测试集的历史百分比。
+- **MXC / DSH / Node 升级回归**：2026-12-28 的验证使用 `@microsoft/mxc-sdk@1.3.0` 的随包执行器、DSH `0.3.0-rc.5` 与 `0.4.0-rc.1`、Node `v26.15.0` 与 Windows 11 26H2 的环境快照；后续升级仍需重验 host/request probe、T1/UI 能力、卷根级联、容器 temp、Job 清理、dispatch failure 分类、控制通道与全套测试。重验清单见 [DEVELOPMENT.md](DEVELOPMENT.md)，执行器升级步骤见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) 第 5 节。
+- **覆盖率**：2026-12-28 的两组 156 项测试快照均尚未包含覆盖率运行；覆盖率命令见 [TESTING.md](TESTING.md)，不沿用其他测试集的历史百分比。
 - **PTY 与其他 backend**：`wxc-exec` 的 ProcessContainer PTY 路径未使用、未验证；T2/T3（AppContainer BFS / DACL）以及 `wslc`、`isolation_session`、`hyperlight` 等其他 backend 不在支持范围。
 - **Windows build 覆盖**：2026-12-28 的快照只在 Windows 11 26H2（build `26300.10253`）上验证；24H2、25H2 与 26H1 等受支持 build 的实际行为仍需按 [INSTALLATION.md](INSTALLATION.md) 的要求和运行时 probe 复核。
 

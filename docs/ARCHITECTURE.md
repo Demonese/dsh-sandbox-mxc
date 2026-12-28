@@ -93,13 +93,13 @@ DSH 消费者先按 rule 检查退出码门，再对 stderr 的非 informational
 
 ### 3.5 模型提示文本对齐
 
-DSH 的 `sandbox-policy` 在没有额外可写根时给出的 `sandbox:policy` 上下文与 macOS/Linux 相同；当 `workspace-write` 带 `additionalWritableRoots` 时，它在文本中追加 Windows 专属句 `On Windows, these additional grants apply to file tools only, not sandboxed processes.`。本插件在进程层实际授予额外根，因此 `MxcSandboxProvider` 在构造时以 `prepend: true` 注册 `system-prompt/assemble` waterfall 监听，调用 `alignSandboxPolicyPrompt()`（`src/prompt.js`）：
+DSH 的 `sandbox-policy` 在 `workspace-write` 带 `additionalWritableRoots` 时，会在 `sandbox:policy` 文本中追加固定句 `On Windows, these additional grants apply to file tools only, not sandboxed processes.`。该句不按平台区分，macOS/Linux 上的 DSH 同样会渲染它。本插件在进程层实际授予额外根，因此 `MxcSandboxProvider` 在构造时以 `prepend: true` 注册 `system-prompt/assemble` waterfall 监听，调用 `alignSandboxPolicyPrompt()`（`src/prompt.js`）：
 
 - 仅当 `sandbox:policy` 上下文文本包含该固定句时删除该句，并把上下文条目的 `name` 改为 `sandbox:policy:mxc`；
 - 其他上下文、其他模式以及不含该句的 `workspace-write` 文本保持不变；
 - 改名避免后续 `refreshContext()` 按注册名重新解析 `sandbox:policy` provider 并用上游原文覆盖改写结果；`refreshContext()` 对未注册的上下文名保留装配结果。
 
-模型可见文本因此与 macOS/Linux 一致。代价是改写场景下的运行时上下文归属名称变为 `sandbox:policy:mxc`；固定句依赖 DSH 当前文案，DSH 升级后需重验。`systemPrompt` 未挂载时监听器不会收到事件，不影响执行器路径。
+因此，本插件在 Windows 上加载后，模型不再收到这条与进程层实际授权矛盾的说明；macOS/Linux 的 DSH 原生文本仍包含该句，两者不是逐字相同的提示文本，但额外可写根的进程层语义与其他平台对齐。代价是改写场景下的运行时上下文归属名称变为 `sandbox:policy:mxc`；固定句依赖 DSH 当前文案，DSH 升级后需重验。`systemPrompt` 未挂载时监听器不会收到事件，不影响执行器路径。
 
 ## 4. 策略映射与 runner payload
 

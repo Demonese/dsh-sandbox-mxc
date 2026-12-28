@@ -31,7 +31,7 @@ dsh plugin --profile <profile> add @chuikingshek/dsh-sandbox-mxc
 - 通过 bundle patch 禁用内置 `sandbox` 行并插入 `sandbox-mxc` 行，替换内置沙箱实现
 - 通过 Windows BaseContainer，支持 DSH 沙箱语义 `read-only` 与 `workspace-write`，并报告为 `enforcement: partial`（详细边界见 [限制与验证缺口](docs/LIMITATIONS.md)）
 - `workspace-write` 读写范围含工作区和 `additionalWritableRoots` 列出的文件夹，与 macos、linux 平台上行为一致
-- 在模型上下文中移除 DSH 的 Windows 专属额外可写根限制提示，使提示文本与 macOS/Linux 平台一致（见 [设计决策](docs/DECISIONS.md) D10）
+- 在模型上下文中移除 DSH 描述 Windows 额外可写根限制的固定句，使提示不再与进程层的实际授权矛盾（见 [设计决策](docs/DECISIONS.md) D10）
 
 ## 环境要求
 
