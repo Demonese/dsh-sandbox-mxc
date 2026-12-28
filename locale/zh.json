@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "MXC 沙箱",
-    "description": "将 DSH 内置的 Windows ACL 进程沙箱替换为 Microsoft Execution Containers（MXC）BaseContainer（T1）隔离。仅支持 Windows；BaseContainer T1 不可用时以 SANDBOX_UNAVAILABLE 安全拒绝。"
+    "description": "用 Windows BaseContainer 替换 DeepSeek Harness（DSH）在 Windows 上的内置沙箱实现。插件通过微软的 wxc-exec.exe 命令行工具调用 BaseContainer，创建受沙箱限制的进程。"
   }
 }

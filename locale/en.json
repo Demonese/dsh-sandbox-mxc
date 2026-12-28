@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "MXC sandbox",
-    "description": "Replaces DSH's built-in Windows ACL process sandbox with Microsoft Execution Containers (MXC) BaseContainer (T1) confinement. Windows-only; fails closed with SANDBOX_UNAVAILABLE when BaseContainer T1 is unavailable."
+    "description": "Replaces DeepSeek Harness's built-in sandbox implementation on Windows with Windows BaseContainer. The plugin calls BaseContainer through Microsoft's wxc-exec.exe command-line tool to create sandboxed processes."
   }
 }

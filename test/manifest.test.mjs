@@ -205,8 +205,7 @@ test('locale metadata is complete for both shipped languages', () => {
     assert.equal(typeof meta.title, 'string')
     assert.ok(meta.title.length > 0)
     assert.equal(typeof meta.description, 'string')
-    assert.match(meta.description, /MXC/)
-    assert.match(meta.description, /SANDBOX_UNAVAILABLE/)
+    assert.match(meta.description, /BaseContainer/)
     assert.equal(meta.detail, undefined, 'the plugin uses the README fallback, not a feature-image detail document')
   }
 })
