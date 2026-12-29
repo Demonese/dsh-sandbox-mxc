@@ -46,8 +46,8 @@ window.__ModuleLoader__.load({
       statusSupported: '可用',
       statusUnsupported: '不可用',
       statusError: '检查失败',
-      summarySupported: '此主机满足必需的 BaseContainer 与 ProcessContainer 能力。',
-      summaryUnsupported: '此主机未满足全部必需的 BaseContainer 或 ProcessContainer 能力。',
+      summarySupported: '此 Windows 系统提供了必须的 BaseContainer 能力。',
+      summaryUnsupported: '此 Windows 系统未完全提供必须的 BaseContainer 能力。',
       summaryError: '宿主探测未完成，详见下方错误。',
       probeError: '探测错误',
       baseContainer: 'BaseContainer',
@@ -94,8 +94,8 @@ window.__ModuleLoader__.load({
       statusSupported: 'Supported',
       statusUnsupported: 'Unsupported',
       statusError: 'Check failed',
-      summarySupported: 'This Host satisfies the required BaseContainer and ProcessContainer capabilities.',
-      summaryUnsupported: 'This Host does not meet every required BaseContainer or ProcessContainer capability.',
+      summarySupported: 'This Windows system provides the required BaseContainer capabilities.',
+      summaryUnsupported: 'This Windows system does not provide all required BaseContainer capabilities.',
       summaryError: 'The Host probe did not complete. See the error below.',
       probeError: 'Probe error',
       baseContainer: 'BaseContainer',
@@ -130,34 +130,36 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = [
-      '.dsh-mxc-support { display: flex; flex-direction: column; gap: 16px; padding: 8px 0; font-size: 13px; line-height: 22px; color: var(--dsw-alias-label-primary); }',
-      '.dsh-mxc-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }',
-      '.dsh-mxc-heading { display: flex; flex-direction: column; gap: 4px; min-width: 0; }',
-      '.dsh-mxc-title { margin: 0; font-size: 14px; line-height: 22px; font-weight: 500; }',
-      '.dsh-mxc-description { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }',
-      '.dsh-mxc-button { flex: none; height: 32px; padding: 0 12px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md); color: var(--dsw-alias-label-primary); background: transparent; font: inherit; cursor: pointer; }',
-      '.dsh-mxc-button:disabled { opacity: 0.6; cursor: default; }',
-      '@media (hover: hover) { .dsh-mxc-button:not(:disabled):hover { background: var(--dsw-alias-interactive-bg-hover); } }',
-      '.dsh-mxc-button:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }',
-      '.dsh-mxc-card { padding: 12px 16px; border: 0.5px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-settings-card-fill); }',
-      '.dsh-mxc-summary { display: flex; flex-direction: column; gap: 4px; }',
-      '.dsh-mxc-status-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }',
-      '.dsh-mxc-status { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }',
-      '.dsh-mxc-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }',
-      '.dsh-mxc-caption { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }',
-      '.dsh-mxc-summary-text { margin: 0; color: var(--dsw-alias-label-secondary); }',
-      '.dsh-mxc-section-title { margin: 0 0 4px; font-size: 13px; line-height: 22px; font-weight: 500; }',
-      '.dsh-mxc-subsection { margin-top: 12px; padding-top: 12px; border-top: 0.5px solid var(--dsw-alias-border-l2); }',
-      '.dsh-mxc-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; padding: 4px 0; box-sizing: border-box; }',
-      '.dsh-mxc-row + .dsh-mxc-row { border-top: 0.5px solid var(--dsw-alias-border-l2); }',
-      '.dsh-mxc-row-label { min-width: 0; color: var(--dsw-alias-label-secondary); }',
-      '.dsh-mxc-row-value { flex: none; text-align: right; }',
-      '.dsh-mxc-ok { color: var(--dsw-alias-state-success-primary); }',
-      '.dsh-mxc-bad { color: var(--dsw-alias-state-error-primary); }',
-      '.dsh-mxc-muted { color: var(--dsw-alias-label-tertiary); }',
-      '.dsh-mxc-error { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dsw-alias-state-error-primary); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 18px; }',
-      '.dsh-mxc-warning-list { margin: 0; padding-left: 18px; color: var(--dsw-alias-state-warn-primary); }',
-      '.dsh-mxc-warning-list li { margin: 2px 0; }',
+      '.dsh-sandbox-mxc-support { display: flex; flex-direction: column; gap: 16px; padding: 8px 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-primary); }',
+      '.dsh-sandbox-mxc-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }',
+      '.dsh-sandbox-mxc-heading { display: flex; flex-direction: column; gap: 4px; min-width: 0; }',
+      '.dsh-sandbox-mxc-title { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; }',
+      '.dsh-sandbox-mxc-description { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }',
+      '.dsh-sandbox-mxc-button { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none; height: 36px; padding: 0 14px; border: 0.5px solid transparent; border-radius: var(--dsw-radius-md); background: transparent; box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsh-button-outline-color, var(--dsw-alias-border-l3)); color: var(--dsw-alias-label-primary); font: inherit; font-size: 14px; line-height: 22px; cursor: pointer; }',
+      '.dsh-sandbox-mxc-button:disabled { cursor: not-allowed; opacity: 0.4; }',
+      '@media (hover: hover) { .dsh-sandbox-mxc-button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); } }',
+      '.dsh-sandbox-mxc-button:active:not(:disabled) { background: var(--dsw-alias-interactive-bg-active); }',
+      '.dsh-sandbox-mxc-button:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }',
+      '.dsh-sandbox-mxc-card { padding: 12px 16px; border: 0.5px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-settings-card-fill); }',
+      '.dsh-sandbox-mxc-summary { display: flex; flex-direction: column; gap: 4px; }',
+      '.dsh-sandbox-mxc-status-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }',
+      '.dsh-sandbox-mxc-status { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }',
+      '.dsh-sandbox-mxc-dot { position: relative; display: inline-block; flex: none; width: 10px; height: 10px; }',
+      ".dsh-sandbox-mxc-dot::after { content: ''; position: absolute; inset: 20%; border-radius: 50%; corner-shape: round; background: currentColor; }",
+      '.dsh-sandbox-mxc-caption { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }',
+      '.dsh-sandbox-mxc-summary-text { margin: 0; color: var(--dsw-alias-label-secondary); }',
+      '.dsh-sandbox-mxc-section-title { margin: 0 0 4px; font-size: 13px; line-height: 20px; font-weight: 500; }',
+      '.dsh-sandbox-mxc-subsection { margin-top: 12px; padding-top: 12px; border-top: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.dsh-sandbox-mxc-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; padding: 4px 0; box-sizing: border-box; }',
+      '.dsh-sandbox-mxc-row + .dsh-sandbox-mxc-row { border-top: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.dsh-sandbox-mxc-row-label { min-width: 0; color: var(--dsw-alias-label-secondary); }',
+      '.dsh-sandbox-mxc-row-value { flex: none; text-align: right; }',
+      '.dsh-sandbox-mxc-ok { color: var(--dsw-alias-state-success-primary); }',
+      '.dsh-sandbox-mxc-bad { color: var(--dsw-alias-state-error-primary); }',
+      '.dsh-sandbox-mxc-muted { color: var(--dsw-alias-label-tertiary); }',
+      '.dsh-sandbox-mxc-error { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dsw-alias-state-error-primary); font-family: var(--ds-font-family-code); font-size: 12px; line-height: 18px; }',
+      '.dsh-sandbox-mxc-warning-list { margin: 0; padding-left: 18px; color: var(--dsw-alias-state-warn-primary); }',
+      '.dsh-sandbox-mxc-warning-list li { margin: 2px 0; }',
     ].join(' ')
 
     function isObject(value) {
@@ -179,9 +181,9 @@ window.__ModuleLoader__.load({
     }
 
     function row(field, label, value, tone) {
-      return h('div', { className: 'dsh-mxc-row', key: field, 'data-field': field },
-        h('span', { className: 'dsh-mxc-row-label' }, label),
-        h('span', { className: 'dsh-mxc-row-value' + (tone === undefined ? '' : ' dsh-mxc-' + tone) }, value))
+      return h('div', { className: 'dsh-sandbox-mxc-row', key: field, 'data-field': field },
+        h('span', { className: 'dsh-sandbox-mxc-row-label' }, label),
+        h('span', { className: 'dsh-sandbox-mxc-row-value' + (tone === undefined ? '' : ' dsh-sandbox-mxc-' + tone) }, value))
     }
 
     function formatTime(value) {
@@ -191,9 +193,9 @@ window.__ModuleLoader__.load({
     }
 
     function errorCard(title, detail) {
-      return h('div', { className: 'dsh-mxc-card' },
-        h('h3', { className: 'dsh-mxc-section-title' }, title),
-        h('pre', { className: 'dsh-mxc-error' }, String(detail)))
+      return h('div', { className: 'dsh-sandbox-mxc-card' },
+        h('h3', { className: 'dsh-sandbox-mxc-section-title' }, title),
+        h('pre', { className: 'dsh-sandbox-mxc-error' }, String(detail)))
     }
 
     function statusPresentation(t, status) {
@@ -242,13 +244,13 @@ window.__ModuleLoader__.load({
       const facts = data !== null && isObject(data.facts) ? data.facts : null
       const warnings = data !== null && Array.isArray(data.warnings) ? data.warnings : []
       const children = [h('style', { key: 'style' }, CSS)]
-      children.push(h('div', { className: 'dsh-mxc-header', key: 'header' },
-        h('div', { className: 'dsh-mxc-heading' },
-          h('h2', { className: 'dsh-mxc-title' }, t('title')),
-          h('p', { className: 'dsh-mxc-description' }, t('description'))),
+      children.push(h('div', { className: 'dsh-sandbox-mxc-header', key: 'header' },
+        h('div', { className: 'dsh-sandbox-mxc-heading' },
+          h('h2', { className: 'dsh-sandbox-mxc-title' }, t('title')),
+          h('p', { className: 'dsh-sandbox-mxc-description' }, t('description'))),
         h('button', {
           type: 'button',
-          className: 'dsh-mxc-button',
+          className: 'dsh-sandbox-mxc-button',
           onClick: load,
           disabled: loading,
         }, loading ? t('refreshing') : fetchError !== null ? t('retry') : t('refresh'))))
@@ -256,18 +258,18 @@ window.__ModuleLoader__.load({
       if (fetchError !== null) {
         children.push(errorCard(t('loadError'), fetchError))
       } else if (loading && data === null) {
-        children.push(h('div', { className: 'dsh-mxc-card', role: 'status', key: 'loading' }, t('loading')))
+        children.push(h('div', { className: 'dsh-sandbox-mxc-card', role: 'status', key: 'loading' }, t('loading')))
       } else if (data !== null) {
         const presentation = statusPresentation(t, data.status)
-        children.push(h('div', { className: 'dsh-mxc-card dsh-mxc-summary', 'aria-live': 'polite', key: 'summary' },
-          h('div', { className: 'dsh-mxc-status-line' },
-            h('span', { className: 'dsh-mxc-status dsh-mxc-' + presentation.tone },
-              h('span', { className: 'dsh-mxc-dot', 'aria-hidden': true }),
+        children.push(h('div', { className: 'dsh-sandbox-mxc-card dsh-sandbox-mxc-summary', 'aria-live': 'polite', key: 'summary' },
+          h('div', { className: 'dsh-sandbox-mxc-status-line' },
+            h('span', { className: 'dsh-sandbox-mxc-status dsh-sandbox-mxc-' + presentation.tone },
+              h('span', { className: 'dsh-sandbox-mxc-dot', 'aria-hidden': true }),
               presentation.label),
             data.checkedAt === undefined
               ? null
-              : h('span', { className: 'dsh-mxc-caption' }, t('checkedAt') + ' ' + formatTime(data.checkedAt))),
-          h('p', { className: 'dsh-mxc-summary-text' }, presentation.summary)))
+              : h('span', { className: 'dsh-sandbox-mxc-caption' }, t('checkedAt') + ' ' + formatTime(data.checkedAt))),
+          h('p', { className: 'dsh-sandbox-mxc-summary-text' }, presentation.summary)))
 
         if (data.status === 'error' && data.error !== undefined) {
           children.push(errorCard(t('probeError'), data.error))
@@ -287,29 +289,29 @@ window.__ModuleLoader__.load({
           ]
           const optionalRows = OPTIONAL_FIELDS.map(([field, key]) =>
             row(field, t(key), boolText(t, facts[field]), boolTone(facts[field], false)))
-          children.push(h('div', { className: 'dsh-mxc-card', key: 'base-container' },
-            h('h3', { className: 'dsh-mxc-section-title' }, t('baseContainer')),
+          children.push(h('div', { className: 'dsh-sandbox-mxc-card', key: 'base-container' },
+            h('h3', { className: 'dsh-sandbox-mxc-section-title' }, t('baseContainer')),
             requiredRows,
-            h('div', { className: 'dsh-mxc-subsection' },
-              h('h3', { className: 'dsh-mxc-section-title' }, t('optionalCapabilities')),
+            h('div', { className: 'dsh-sandbox-mxc-subsection' },
+              h('h3', { className: 'dsh-sandbox-mxc-section-title' }, t('optionalCapabilities')),
               optionalRows)))
 
           const uiCapabilities = isObject(facts.uiCapabilities) ? facts.uiCapabilities : {}
-          children.push(h('div', { className: 'dsh-mxc-card', key: 'ui' },
-            h('h3', { className: 'dsh-mxc-section-title' }, t('uiCapabilities')),
+          children.push(h('div', { className: 'dsh-sandbox-mxc-card', key: 'ui' },
+            h('h3', { className: 'dsh-sandbox-mxc-section-title' }, t('uiCapabilities')),
             UI_CAPABILITIES.map(capability =>
               row(capability, t(capability), boolText(t, uiCapabilities[capability]), boolTone(uiCapabilities[capability], true)))))
         }
 
         if (warnings.length > 0) {
-          children.push(h('div', { className: 'dsh-mxc-card', key: 'warnings' },
-            h('h3', { className: 'dsh-mxc-section-title' }, t('warnings')),
-            h('ul', { className: 'dsh-mxc-warning-list' },
+          children.push(h('div', { className: 'dsh-sandbox-mxc-card', key: 'warnings' },
+            h('h3', { className: 'dsh-sandbox-mxc-section-title' }, t('warnings')),
+            h('ul', { className: 'dsh-sandbox-mxc-warning-list' },
               warnings.map((warning, index) => h('li', { key: index }, String(warning))))))
         }
       }
 
-      return h('section', { className: 'dsh-mxc-support', 'aria-label': t('nav') }, children)
+      return h('section', { className: 'dsh-sandbox-mxc-support', 'aria-label': t('nav') }, children)
     }
 
     return {

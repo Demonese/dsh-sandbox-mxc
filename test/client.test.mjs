@@ -70,6 +70,13 @@ test('client bundle registers the plugin-details page without requiring Web serv
 
   const tree = sections[0].component({ t: key => 'settings.sandboxMxc.' + key })
   assert.equal(tree.type, 'section')
+  assert.equal(tree.props.className, 'dsh-sandbox-mxc-support')
   const loading = tree.children.flat(Infinity).find(child => child !== null && child.type === 'div' && child.props?.role === 'status')
   assert.equal(loading?.children?.[0], 'settings.sandboxMxc.loading')
+
+  const style = tree.children.flat(Infinity).find(child => child.type === 'style')
+  assert.equal(typeof style?.children?.[0], 'string')
+  const classNames = [...style.children[0].matchAll(/\.([a-z][a-z0-9-]*)/g)].map(match => match[1])
+  assert.ok(classNames.length > 0)
+  for (const className of classNames) assert.ok(className.startsWith('dsh-sandbox-mxc-'), className)
 })
