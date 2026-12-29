@@ -6,6 +6,7 @@ import {
   buildSupportStatus,
   OPTIONAL_BASE_CONTAINER_FIELDS,
   probeSupportStatus,
+  probeSupportStatusAsync,
   SUPPORT_STATUS_PATH,
 } from '../src/support-status.js'
 
@@ -107,6 +108,16 @@ test('turns an unavailable probe into an error status', () => {
   assert.equal(Object.values(status.checks).every(Boolean), false)
 })
 
+test('turns an unavailable asynchronous probe into an error status', async () => {
+  const status = await probeSupportStatusAsync(async () => {
+    throw new Error('cannot run wxc-exec.exe\nsecond line')
+  }, { now: fixedNow })
+  assert.equal(status.status, 'error')
+  assert.equal(status.error, 'cannot run wxc-exec.exe second line')
+  assert.equal(status.facts, undefined)
+  assert.equal(Object.values(status.checks).every(Boolean), false)
+})
+
 test('serves the filtered status as a no-store JSON GET route', async () => {
   const route = createSupportStatusRoute(() => ({ status: 'supported', facts: { tier: 'base-container' } }))
   assert.equal(route.path, SUPPORT_STATUS_PATH)
@@ -117,5 +128,27 @@ test('serves the filtered status as a no-store JSON GET route', async () => {
   assert.equal(response.status, 200)
   assert.equal(response.headers.get('content-type'), 'application/json; charset=utf-8')
   assert.equal(response.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(await response.json(), { status: 'supported', facts: { tier: 'base-container' } })
+})
+
+test('awaits an asynchronous status reader before answering the route', async () => {
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const route = createSupportStatusRoute(async () => {
+    await gate
+    return { status: 'supported', facts: { tier: 'base-container' } }
+  })
+  let settled = false
+  let response
+  const pending = route.fetch().then(value => {
+    settled = true
+    response = value
+    return value
+  })
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(settled, false, 'the route must await its status reader')
+  release()
+  await pending
+  assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), { status: 'supported', facts: { tier: 'base-container' } })
 })

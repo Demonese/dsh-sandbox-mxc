@@ -88,9 +88,9 @@ node runner.js --policy <base64url-json> -- <argv...>
 - `errors` / `win32-command`：错误值归一化为单行、按确定性省略号限长；Windows 命令行序列化覆盖程序路径与参数含空格或引号、空参数、尾随反斜杠、引号前反斜杠、tab/CR/LF、Unicode 代理对、长度上限（按 UTF-16 code unit）、非法 argv/NUL、shell 元字符，且不隐式包 `cmd.exe`。
 - `paths`：完全限定 Windows 路径、Win32 设备命名空间（保留扩展文件系统路径）、卷根识别、普通/扩展/混合大小写 UNC 与本地盘符区分、大小写不敏感比较和边界覆盖、去重（保留首个拼写）、现有目录 canonical 化（拒绝文件/缺失/相对路径，并解析 junction）、盘符枚举。
 - `base-container`：请求 probe 的 T1 放行与每种拒绝（fallback、DACL 增强、缺失 API、缺失 loopback/UI 能力）；host 预检的 Windows-only、注入 probe、CLI 失败包装；请求 probe 接收精确配置；所有 guard 错误为单行。这里使用注入 probe，不启动真实 MXC。
-- `support-status`：`wxc-exec --probe` 白名单过滤会丢弃旧 AppContainer/BFS、IsolationSession、Hyperlight 字段；必需 T1/UI 事实缺失时判为 unsupported；原始 `error` 与抛出的 probe 失败转为 error 状态；设置路由返回 `no-store` JSON。这里使用注入状态读取函数，不启动真实 MXC。
+- `support-status`：`wxc-exec --probe` 白名单过滤会丢弃旧 AppContainer/BFS、IsolationSession、Hyperlight 字段；必需 T1/UI 事实缺失时判为 unsupported；原始 `error` 与同步/异步抛出的 probe 失败转为 error 状态；路由等待异步状态读取后再响应并返回 `no-store` JSON。这里使用注入状态读取函数，不启动真实 MXC。
 - `client`：客户端 bundle 以包名注册 `window.__ModuleLoader__` 工厂，导出 `slots`/`locale` 注入并在插件详情页注册 `plugins.bundle.config`（以包名为 key）；初始加载状态可渲染，且导入与注册不要求 Host/Web 服务参与；样式表声明的类选择器均以 `dsh-sandbox-mxc-` 为前缀。
-- `wxc-exec`：x64/arm64 架构到随包 `wxc-exec.exe` 的路径映射与文件存在性；`ia32`、`arm`、`riscv64` 等没有随包构建的架构被拒绝，且默认解析不会回退到 x64；探测与启动在解析架构后才触发，未知架构不会启动进程；配置环境编码、host probe、stdio/captureStderr 参数拒绝与请求 probe 失败详情。
+- `wxc-exec`：x64/arm64 架构到随包 `wxc-exec.exe` 的路径映射与文件存在性；`ia32`、`arm`、`riscv64` 等没有随包构建的架构被拒绝，且默认解析不会回退到 x64；探测与启动在解析架构后才触发，未知架构不会启动进程；配置环境编码、同步/异步 host probe（异步路径不阻塞事件循环）、stdio/captureStderr 参数拒绝与请求 probe 失败详情。
 - `wxc-config`：请求到 one-shot 1.0.0 配置的固定字段转换；每次调用生成新的 `containerId`；显式 timeout 值保留；拒绝不属于固定 ProcessContainer 子集的请求。
 - `wxc-failure`：stderr 最后非空行的增量跟踪与跨 chunk/空行处理；超长最终行不分类且不会复用先前信封；MXC 错误信封的严格解析；仅 CLI 错误退出码参与 dispatch failure 分类；控制模式 tap 与普通模式 relay 保持字节不变。
 - `local-app-data`：Host `LOCALAPPDATA` 大小写不敏感读取、缺失/无效值忽略、用户目录兜底、`TEMP`/`TMP` 明确不作为 LocalAppData 来源；非目录值由实现中的 `statSync(...).isDirectory()` 检查忽略，现有测试未单独覆盖“路径存在但是文件”的输入。

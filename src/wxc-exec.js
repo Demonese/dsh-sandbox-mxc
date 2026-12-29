@@ -11,7 +11,7 @@
  * is piped (and relayed by the caller) so the runner can inspect wxc-exec's
  * final error envelope. Control runs receive pipes for all three streams.
  */
-import { spawn, spawnSync } from 'node:child_process'
+import { execFile, spawn, spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { errorDetail } from './errors.js'
 
@@ -49,7 +49,7 @@ export function resolveWxcExecutablePath(arch = process.arch) {
 /** Environment variable carrying the base64-encoded one-shot config. */
 export const WXC_CONFIG_ENV = 'MXC_CONFIG_BASE64'
 
-/** Bound for the synchronous CLI probes (mirrors the SDK's 5s wxc probe). */
+/** Bound for the bundled CLI probes (mirrors the SDK's 5s wxc probe). */
 export const WXC_PROBE_TIMEOUT_MS = 5000
 
 /** Upper bound for the JSON emitted by a probe. */
@@ -75,6 +75,37 @@ function probeError(stdout, stderr) {
   return errorDetail(text.length > 0 ? text : 'no diagnostic output')
 }
 
+function probeArguments(config) {
+  const args = ['--probe']
+  if (config !== undefined) args.push('--config-env')
+  return args
+}
+
+function parseProbeOutput(stdout, stderr, status) {
+  const output = (stdout ?? '').trim()
+  let parsed
+  if (output.length > 0) {
+    try {
+      parsed = JSON.parse(output)
+    } catch (error) {
+      throw new Error(`wxc-exec --probe returned invalid JSON: ${errorDetail(error)}`)
+    }
+  }
+  if (status !== 0) {
+    // A rejected request may still print the structured probe result with an
+    // `error` field. Return it so the T1 guard can report the native reason;
+    // otherwise include the CLI diagnostics in the thrown message.
+    if (parsed !== null && typeof parsed === 'object' && parsed.error !== undefined) return parsed
+    throw new Error(
+      `wxc-exec --probe exited with code ${String(status)}: ${probeError(output, stderr)}`,
+    )
+  }
+  if (parsed === undefined) {
+    throw new Error('wxc-exec --probe returned no JSON output')
+  }
+  return parsed
+}
+
 /**
  * Run `wxc-exec.exe --probe`, optionally with a concrete one-shot config.
  *
@@ -87,9 +118,7 @@ function probeError(stdout, stderr) {
  */
 export function probeWxc(config) {
   const executablePath = resolveWxcExecutablePath()
-  const args = ['--probe']
-  if (config !== undefined) args.push('--config-env')
-  const result = spawnSync(executablePath, args, {
+  const result = spawnSync(executablePath, probeArguments(config), {
     env: buildWxcEnvironment(config),
     encoding: 'utf8',
     windowsHide: true,
@@ -102,28 +131,54 @@ export function probeWxc(config) {
       : errorDetail(result.error)
     throw new Error(`cannot run ${executablePath}: ${reason}`)
   }
-  const stdout = (result.stdout ?? '').trim()
-  let parsed
-  if (stdout.length > 0) {
-    try {
-      parsed = JSON.parse(stdout)
-    } catch (error) {
-      throw new Error(`wxc-exec --probe returned invalid JSON: ${errorDetail(error)}`)
-    }
-  }
-  if (result.status !== 0) {
-    // A rejected request may still print the structured probe result with an
-    // `error` field. Return it so the T1 guard can report the native reason;
-    // otherwise include the CLI diagnostics in the thrown message.
-    if (parsed !== null && typeof parsed === 'object' && parsed.error !== undefined) return parsed
-    throw new Error(
-      `wxc-exec --probe exited with code ${String(result.status)}: ${probeError(stdout, result.stderr)}`,
-    )
-  }
-  if (parsed === undefined) {
-    throw new Error('wxc-exec --probe returned no JSON output')
-  }
-  return parsed
+  return parseProbeOutput(result.stdout, result.stderr, result.status)
+}
+
+/**
+ * Run the same probe without blocking the host event loop.
+ *
+ * The support-status route uses this form so a slow or timed-out
+ * `wxc-exec.exe --probe` cannot stall unrelated Host requests.
+ *
+ * @param {Record<string, unknown>} [config] - config for a request probe.
+ * @returns {Promise<Record<string, unknown>>} parsed probe JSON.
+ * @throws {Error} when wxc-exec cannot run, times out, or returns no usable JSON.
+ */
+export async function probeWxcAsync(config) {
+  const executablePath = resolveWxcExecutablePath()
+  return new Promise((resolve, reject) => {
+    execFile(executablePath, probeArguments(config), {
+      env: buildWxcEnvironment(config),
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: WXC_PROBE_TIMEOUT_MS,
+      maxBuffer: MAX_PROBE_OUTPUT_BYTES,
+    }, (error, stdout, stderr) => {
+      if (error !== null) {
+        const timedOut = error.code === 'ETIMEDOUT'
+          || (error.killed === true && (error.code === null || error.code === undefined))
+        if (timedOut) {
+          reject(new Error(`cannot run ${executablePath}: timed out after ${WXC_PROBE_TIMEOUT_MS}ms`))
+          return
+        }
+        if (typeof error.code !== 'number') {
+          reject(new Error(`cannot run ${executablePath}: ${errorDetail(error)}`))
+          return
+        }
+        try {
+          resolve(parseProbeOutput(stdout, stderr, error.code))
+        } catch (parseError) {
+          reject(parseError)
+        }
+        return
+      }
+      try {
+        resolve(parseProbeOutput(stdout, stderr, 0))
+      } catch (parseError) {
+        reject(parseError)
+      }
+    })
+  })
 }
 
 /**

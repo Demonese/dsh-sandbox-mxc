@@ -17,7 +17,7 @@
 - **CPU 架构限制**：仅支持 x64 与 arm64；随包分别提供 `bin/wxc-exec.exe`（x64）与 `bin/arm64/wxc-exec.exe`（arm64），并按 `process.arch` 选择。微软未提供 32 位 x86（`ia32`）的 `wxc-exec.exe` 构建；其他架构会在 probe 或启动前报错，不回退到 x64。
 - **warnings 不参与 T1 判定**：`wxc-exec --probe` 的 `warnings` 仅作可选能力诊断，不作为 T1 事实、不阻断启动；未来执行器若用 warnings 表达 tier 降级，升级时需重新评估。当前请求不依赖捕获、deny、其他 backend 或可选 UI 能力字段。
 - **`wxc-exec` dispatch failure 分类存在固有歧义**：runner 只依据退出码 `1`/`0xFFFFFFFF` 与最终非空 stderr 行是否为完整 MXC 错误信封来归一化启动失败。工作负载自身以这些退出码退出并在最后一行打印相同信封时，会被误判为启动失败；最终行超过 262144 个字符或不是合法信封、或执行器自身以其他状态崩溃时，则会被当作工作负载退出/普通生命周期结果，不会被 DSH 归类为 `SANDBOX_UNAVAILABLE`（细节见 [ARCHITECTURE.md](ARCHITECTURE.md) 5.2）。
-- **Host 探测是同步且不可中断的**：Host 检查通过 `spawnSync` 运行 `wxc-exec --probe`，最长等待 5 秒并限制输出为 4 MiB；`confine()` 开头的 abort signal 检查无法中断正在执行的探测，探测结束后也不再检查同一个 signal。
+- **provider 的 Host 探测是同步且不可中断的**：Host 检查通过 `spawnSync` 运行 `wxc-exec --probe`，最长等待 5 秒并限制输出为 4 MiB；`confine()` 开头的 abort signal 检查无法中断正在执行的探测，探测结束后也不再检查同一个 signal。支持状态页使用异步探测，不阻塞 Host 事件循环。
 - **直接终止 runner 的清理依赖进程/Job 级联**：在 Windows 上，Node/libuv 的全局 kill-on-close Job 直接包含 runner 的子进程 `wxc-exec`；`wxc-exec` 创建的后代不自动加入该 Job，而由 MXC Job 约束。当前自动化验证了直接终止 runner 后工作负载停止与容器 profile/temp 清理，但该结果依赖 Node、libuv 与 `wxc-exec` 的当前行为；任一组件升级后需重验，不能把 JS `finally` 视为强杀时的清理机制。
 - **控制通道的依赖与取舍**：依赖 DSH 以 `"overlapped"` 模式创建并继承 fd 7、插件安装目录在 MXC 只读根下且容器内可读、忽略 target stdin 与 bridge 的额外转发开销（完整说明见 [ARCHITECTURE.md](ARCHITECTURE.md) 6.5）；非 overlapped 的第三方调用方与需要 stdin 的调用方不在支持范围。
 - **调用方环境约束**：`SystemRoot` 必须由调用方提供；`LOCALAPPDATA` 缺失时依次使用 provider 的 Host hint 与 runner 的用户已知目录兜底，调用方已提供时以调用方为准；两者的显式空/纯空白值均拒绝。`TEMP`/`TMP` 不作为 `LOCALAPPDATA` 来源，且调用方传入的 `TEMP`/`TMP` 会被 PSEC 覆盖。

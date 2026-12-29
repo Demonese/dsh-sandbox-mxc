@@ -9,7 +9,7 @@
  */
 import { BASE_CONTAINER_TIER, REQUIRED_UI_CAPABILITIES } from './base-container.js'
 import { errorDetail } from './errors.js'
-import { probeWxc } from './wxc-exec.js'
+import { probeWxc, probeWxcAsync } from './wxc-exec.js'
 
 /** Exact Fetch route used by the browser settings page. */
 export const SUPPORT_STATUS_PATH = '/api/sandbox-mxc/support-status'
@@ -35,6 +35,26 @@ function booleanOrUndefined(value) {
 
 function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function failedChecks() {
+  return {
+    tier: false,
+    daclAugmentation: false,
+    baseContainerApi: false,
+    hostLoopbackIngress: false,
+    uiCapabilities: false,
+  }
+}
+
+function probeFailureStatus(error, now) {
+  return {
+    status: 'error',
+    checkedAt: now().toISOString(),
+    error: errorDetail(error),
+    warnings: [],
+    checks: failedChecks(),
+  }
 }
 
 /** Copy only the retained probe fields, preserving the absence of a fact. */
@@ -66,13 +86,7 @@ function filterFacts(result) {
  */
 export function buildSupportStatus(result, { now = () => new Date() } = {}) {
   const checkedAt = now().toISOString()
-  const checks = {
-    tier: false,
-    daclAugmentation: false,
-    baseContainerApi: false,
-    hostLoopbackIngress: false,
-    uiCapabilities: false,
-  }
+  const checks = failedChecks()
   if (!isObject(result)) {
     return { status: 'error', checkedAt, error: 'probe returned no result', warnings: [], checks }
   }
@@ -110,7 +124,7 @@ export function buildSupportStatus(result, { now = () => new Date() } = {}) {
 }
 
 /**
- * Run a host probe and turn both its result and failures into the settings
+ * Run a synchronous host probe and turn both its result and failures into the settings
  * page response. Probe failures are reported as data, not thrown.
  *
  * @param {typeof probeWxc} [probe] - probe function override for tests.
@@ -122,19 +136,25 @@ export function probeSupportStatus(probe = probeWxc, { now = () => new Date() } 
   try {
     result = probe()
   } catch (error) {
-    return {
-      status: 'error',
-      checkedAt: now().toISOString(),
-      error: errorDetail(error),
-      warnings: [],
-      checks: {
-        tier: false,
-        daclAugmentation: false,
-        baseContainerApi: false,
-        hostLoopbackIngress: false,
-        uiCapabilities: false,
-      },
-    }
+    return probeFailureStatus(error, now)
+  }
+  return buildSupportStatus(result, { now })
+}
+
+/**
+ * Run an asynchronous host probe and turn both its result and failures into
+ * the settings page response. Probe failures are reported as data, not thrown.
+ *
+ * @param {() => Record<string, unknown> | Promise<Record<string, unknown>>} [probe] - probe function override for tests.
+ * @param {{ now?: () => Date }} [options] - clock override for tests.
+ * @returns {Promise<Record<string, unknown>>} support status JSON.
+ */
+export async function probeSupportStatusAsync(probe = probeWxcAsync, { now = () => new Date() } = {}) {
+  let result
+  try {
+    result = await probe()
+  } catch (error) {
+    return probeFailureStatus(error, now)
   }
   return buildSupportStatus(result, { now })
 }

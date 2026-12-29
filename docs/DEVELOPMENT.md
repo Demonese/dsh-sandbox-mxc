@@ -80,7 +80,7 @@ npm stage approve <stage-id>
 | `src/support-status.js` | 过滤 `wxc-exec --probe` 白名单字段并计算插件详情页支持状态 |
 | `src/settings-route.js` | 在可选 `connection` 服务存在时注册 `GET /api/sandbox-mxc/support-status` owner-only 路由；headless/ACP 不注册 |
 | `src/wxc-config.js` | runner 请求转换为 `wxc-exec --config-env` 的 one-shot 1.0.0 配置 |
-| `src/wxc-exec.js` | 按 `process.arch` 选择随包 x64/arm64 `wxc-exec.exe`；同步 probe、stdio 启动、环境构造与失败诊断 |
+| `src/wxc-exec.js` | 按 `process.arch` 选择随包 x64/arm64 `wxc-exec.exe`；同步/异步 probe、stdio 启动、环境构造与失败诊断 |
 | `src/wxc-failure.js` | 跟踪/转发 stderr，解析末行 MXC 错误信封并识别 wxc-exec dispatch failure，提供控制模式 stderr tap |
 | `src/subprocess-control.js` | DSH 控制 marker 检测、fd 7 继承 Socket 打开、bridge argv 构造 |
 | `src/control-frames.js` | bridge 帧编解码（`MXC1`/类型/长度）与 raw fallback |
