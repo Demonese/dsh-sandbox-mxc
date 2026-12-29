@@ -192,8 +192,8 @@ window.__ModuleLoader__.load({
       return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
     }
 
-    function errorCard(title, detail) {
-      return h('div', { className: 'dsh-sandbox-mxc-card' },
+    function errorCard(title, detail, key) {
+      return h('div', { className: 'dsh-sandbox-mxc-card', key },
         h('h3', { className: 'dsh-sandbox-mxc-section-title' }, title),
         h('pre', { className: 'dsh-sandbox-mxc-error' }, String(detail)))
     }
@@ -210,15 +210,17 @@ window.__ModuleLoader__.load({
 
     function SupportSection({ t }) {
       const [data, setData] = useState(null)
-      const [fetchError, setFetchError] = useState(null)
+      const [refreshError, setRefreshError] = useState(null)
       const [loading, setLoading] = useState(true)
       const controllerRef = useRef(null)
+      // The stable load callback reads the latest displayed data through this ref.
+      const dataRef = useRef(null)
       const load = useCallback(() => {
         if (controllerRef.current !== null) controllerRef.current.abort()
         const controller = new AbortController()
         controllerRef.current = controller
         setLoading(true)
-        setFetchError(null)
+        setRefreshError(null)
         const url = new URL(ROUTE, document.baseURI).href
         fetch(url, { signal: controller.signal, cache: 'no-store', headers: { accept: 'application/json' } })
           .then(async response => {
@@ -226,13 +228,25 @@ window.__ModuleLoader__.load({
             const body = await response.json()
             if (!isObject(body)) throw new Error('invalid response')
             if (controller.signal.aborted) return
-            setData(body)
+            // The Host reports probe failures as HTTP 200 error data. Keep the
+            // last usable result visible and surface the failure separately.
+            if (body.status === 'error' && dataRef.current !== null && dataRef.current.status !== 'error') {
+              setRefreshError({
+                title: 'probeError',
+                detail: typeof body.error === 'string' ? body.error : undefined,
+              })
+            } else {
+              dataRef.current = body
+              setData(body)
+            }
             setLoading(false)
           })
           .catch(error => {
             if (controller.signal.aborted) return
-            setData(null)
-            setFetchError(error instanceof Error ? error.message : String(error))
+            setRefreshError({
+              title: 'loadError',
+              detail: error instanceof Error ? error.message : String(error),
+            })
             setLoading(false)
           })
       }, [])
@@ -243,6 +257,7 @@ window.__ModuleLoader__.load({
 
       const facts = data !== null && isObject(data.facts) ? data.facts : null
       const warnings = data !== null && Array.isArray(data.warnings) ? data.warnings : []
+      const failed = refreshError !== null || (data !== null && data.status === 'error')
       const children = [h('style', { key: 'style' }, CSS)]
       children.push(h('div', { className: 'dsh-sandbox-mxc-header', key: 'header' },
         h('div', { className: 'dsh-sandbox-mxc-heading' },
@@ -253,26 +268,38 @@ window.__ModuleLoader__.load({
           className: 'dsh-sandbox-mxc-button',
           onClick: load,
           disabled: loading,
-        }, loading ? t('refreshing') : fetchError !== null ? t('retry') : t('refresh'))))
+        }, loading ? t('refreshing') : failed ? t('retry') : t('refresh'))))
 
-      if (fetchError !== null) {
-        children.push(errorCard(t('loadError'), fetchError))
-      } else if (loading && data === null) {
+      if (loading && data === null) {
         children.push(h('div', { className: 'dsh-sandbox-mxc-card', role: 'status', key: 'loading' }, t('loading')))
-      } else if (data !== null) {
+      }
+      if (refreshError !== null) {
+        const detail = refreshError.detail === undefined ? t('summaryError') : refreshError.detail
+        children.push(errorCard(t(refreshError.title), detail, 'refresh-error'))
+      }
+      if (data !== null) {
         const presentation = statusPresentation(t, data.status)
-        children.push(h('div', { className: 'dsh-sandbox-mxc-card dsh-sandbox-mxc-summary', 'aria-live': 'polite', key: 'summary' },
+        const checkedAt = data.checkedAt === undefined ? '' : t('checkedAt') + ' ' + formatTime(data.checkedAt)
+        const caption = loading
+          ? (checkedAt === '' ? t('refreshing') : checkedAt + ' · ' + t('refreshing'))
+          : checkedAt
+        children.push(h('div', {
+          className: 'dsh-sandbox-mxc-card dsh-sandbox-mxc-summary',
+          'aria-live': 'polite',
+          'aria-busy': loading ? 'true' : 'false',
+          key: 'summary',
+        },
           h('div', { className: 'dsh-sandbox-mxc-status-line' },
             h('span', { className: 'dsh-sandbox-mxc-status dsh-sandbox-mxc-' + presentation.tone },
               h('span', { className: 'dsh-sandbox-mxc-dot', 'aria-hidden': true }),
               presentation.label),
-            data.checkedAt === undefined
+            caption === ''
               ? null
-              : h('span', { className: 'dsh-sandbox-mxc-caption' }, t('checkedAt') + ' ' + formatTime(data.checkedAt))),
+              : h('span', { className: 'dsh-sandbox-mxc-caption' }, caption)),
           h('p', { className: 'dsh-sandbox-mxc-summary-text' }, presentation.summary)))
 
         if (data.status === 'error' && data.error !== undefined) {
-          children.push(errorCard(t('probeError'), data.error))
+          children.push(errorCard(t('probeError'), data.error, 'probe-error'))
         }
 
         if (facts !== null) {

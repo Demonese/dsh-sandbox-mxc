@@ -51,7 +51,7 @@ DSH base 中与 sandbox seam 相关的行为：`sandbox`（`@deepseek-ai/dsh-san
 - `src/support-status.js` 将 host 级 `wxc-exec --probe` 原始 JSON 过滤为白名单：保留 `tier`、`needsDaclAugmentation`、`warnings`、`error`、`baseContainerApiPresent`、`nativeCaptureAvailable`、`baseContainerSupportsDenyPaths`、`baseContainerSupportsEnumeratePaths`、`baseContainerSupportsIngressHostLoopbackAllow`、`baseContainerSupportsIdentitylessLoopbackProxy` 与 `uiCapabilities` 的 10 项；`guardedCaptureAvailable`、`bfscfgPresent`、`bfsCompiledIn`、`isolationSessionAvailable`、`hyperlightAvailable` 不发送到浏览器。
 - 支持状态按当前 T1 义务计算：`tier` 必须为 `base-container`，`needsDaclAugmentation` 必须为 `false`，`baseContainerApiPresent` 与 `baseContainerSupportsIngressHostLoopbackAllow` 必须为 `true`，10 项 UI 能力必须全部为 `true`；`error` 与探测失败会得到 `error` 状态，探测返回的 `warnings` 只作诊断展示。
 - `src/settings-route.js` 在 `ctx.inject(["connection"], ...)` 中注册精确 Fetch 路由 `GET /api/sandbox-mxc/support-status`。Connection 将其限制为 owner Peer 并返回 `no-store` JSON；每次页面刷新都会通过异步 `probeWxcAsync()` 重新运行 host probe（与同步探测共用 5 秒超时与输出上限，不阻塞 Host 事件循环）。没有 `connection` 服务的 headless/ACP 组合不注册该路由，插件正常提供 `ctx.sandbox`。
-- 浏览器半侧 `client.js` 通过 `package.json` 的 `dsh.client.platform: "web"` 与 `./client` 导出提供，使用 `plugins.bundle.config`（以包名为 key）只在插件详情页展示，不出现在 DSH 设置导航；只依赖基线 React 与 `ctx.locale`，不导入任何 DSH Client 包。页面按“必需 BaseContainer 字段 / 可选能力 / UI 限制”分组展示，并在 Probe 失败时保留错误详情。
+- 浏览器半侧 `client.js` 通过 `package.json` 的 `dsh.client.platform: "web"` 与 `./client` 导出提供，使用 `plugins.bundle.config`（以包名为 key）只在插件详情页展示，不出现在 DSH 设置导航；只依赖基线 React 与 `ctx.locale`，不导入任何 DSH Client 包。页面按“必需 BaseContainer 字段 / 可选能力 / UI 限制”分组展示，刷新期间保留旧数据并显示检查中状态；刷新请求失败或探测返回 `error` 时，若已有可用数据则在旧数据上方显示错误并保留重试操作，若尚无可用数据则直接展示失败状态。旧数据只在当前组件实例存活期间保留，整页重载/重新进入插件页不会保留；Probe 失败时保留错误详情。
 
 ## 3. Seam 契约与 provider
 
