@@ -92,6 +92,7 @@ npm stage approve <stage-id>
 | `locale/{en,zh}.json` | Plugin Manager 显示元数据 |
 | `docs/` | 按主题拆分的文档，见下方列表 |
 | `test/` | 清单/行尾、单元、provider、fake 执行器、runner 集成与支持文件 |
+| `scripts/` | GitHub Actions 辅助脚本：顺序安装并测试各 DSH 版本、汇总结果并设置最终状态；由工作流调用，不随 npm 包发布 |
 | `icon.svg` | 插件图标 |
 | `bin/` | 随包执行器：`bin/wxc-exec.exe`（x64）与 `bin/arm64/wxc-exec.exe`（arm64）；上游 MIT 许可见 `bin/wxc-exec.LICENSE.md` |
 | `samples/` | 本地验证记录样例，不随包发布 |

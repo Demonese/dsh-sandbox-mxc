@@ -55,6 +55,18 @@ node runner.js --policy <base64url-json> -- <argv...>
 
 注意：在 MXC 沙箱会话内运行不是跳过条件；真实 MXC 集成测试会尝试嵌套启动 MXC 并失败，见第 3 节。
 
+### 1.3 GitHub Actions 手动多版本测试
+
+仓库提供仅由 `workflow_dispatch` 手动触发的 `DSH compatibility tests` 工作流（[.github/workflows/dsh-compatibility.yml](../.github/workflows/dsh-compatibility.yml)）。它在同一台 GitHub 托管 `windows-11-arm` runner 上，以 Node.js `26.15.1` 按顺序运行 7 个 DSH 版本：`0.3.0-rc.1`、`0.3.0-rc.2`、`0.3.0-rc.3`、`0.3.0-rc.4`、`0.3.0-rc.5`、`0.4.0-rc.1`、`0.4.0-rc.2`（单个 job，不使用矩阵）。
+
+运行前先执行一次 `npm ci --ignore-scripts`，再用 `test/support/wxc-host.mjs` 的 `checkWxcHost()` 验证 runner 确实支持 BaseContainer；不可用时任务失败，而不是让真实 MXC 用例跳过。随后对每个版本依次执行：把 `@deepseek-ai/dsh@<version>` 以 `--ignore-scripts` 安装到 `RUNNER_TEMP` 下该版本独立的目录并核对包版本；把 `DSH_INSTALL_DIR` 指向该安装并执行 `npm test`；结束后删除该版本的安装目录。单个版本的安装或测试失败只记录该版本失败，继续运行后续版本。
+
+全部版本结束后，汇总步骤把每个版本的通过/失败、耗时和失败详情写入 job summary；任一版本失败或没有记录结果时，汇总步骤退出非零，整个 job 失败。
+
+顺序测试和汇总门禁分别由 [run-dsh-compatibility-tests.ps1](../scripts/run-dsh-compatibility-tests.ps1) 与 [publish-dsh-compatibility-summary.ps1](../scripts/publish-dsh-compatibility-summary.ps1) 实现，工作流步骤只负责调用这两个脚本。
+
+工作流选择 `windows-11-arm`，因为 GitHub 托管的 x64 Windows runner 使用 Windows Server 镜像，不在 MXC ProcessContainer 文档列出的 Windows 11 24H2+ 主机范围内；因此该工作流覆盖 Windows 11 ARM64，不覆盖 x64。工作流只有手动触发，不监听 `push` 或 `pull_request`。
+
 ## 2. 自动化测试覆盖
 
 `npm test` 覆盖以下类别。真实 MXC 用例的跳过条件见第 1 节。
