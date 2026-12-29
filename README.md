@@ -1,5 +1,9 @@
 # @chuikingshek/dsh-sandbox-mxc
 
+![GitHub License](https://img.shields.io/github/license/Demonese/dsh-sandbox-mxc)
+![GitHub Tag](https://img.shields.io/github/v/tag/Demonese/dsh-sandbox-mxc)
+![NPM Version](https://img.shields.io/npm/v/%40chuikingshek%2Fdsh-sandbox-mxc)
+
 用 Windows BaseContainer 替换 DeepSeek Harness（DSH）在 Windows 上的内置沙箱实现（`@deepseek-ai/dsh-sandbox-windows-acl`）。
 
 Windows BaseContainer 是一组新的操作系统 API，用于创建受到沙箱限制的进程。该插件通过微软开发的 `wxc-exec.exe` 命令行工具（`@microsoft/mxc-sdk`）调用 BaseContainer。
