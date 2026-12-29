@@ -1,6 +1,6 @@
 {
   "name": "@chuikingshek/dsh-sandbox-mxc",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Replaces DeepSeek Harness's built-in sandbox implementation on Windows with Windows BaseContainer. The plugin calls BaseContainer through Microsoft's wxc-exec.exe command-line tool to create sandboxed processes.",
   "license": "MIT",
   "repository": {
