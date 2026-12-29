@@ -115,12 +115,13 @@ node runner.js --policy <base64url-json> -- <argv...>
 
 ## 3. 结果与验证快照
 
-以下为 2026-12-28 两组完整测试的环境快照；换机器或换版本后需重跑，数字会变。
+以下为 2026-12-28 两组与 2026-12-29 一组完整测试的环境快照；换机器或换版本后需重跑，数字会变。
 
 | 命令 / 模式 | 环境 | 结果 | 耗时 |
 | --- | --- | --- | --- |
 | `npm test`（2026-12-28） | MXC 执行器来自 `@microsoft/mxc-sdk@1.3.0` 的随包 x64 二进制；DSH `0.4.0-rc.1`（npx 安装布局）；Node `v26.15.0`；npm `12.2.3`；Windows 11 26H2 build `26300.10253`（x64）；MXC 沙箱外 | 156 pass / 0 fail / 0 skip | 约 32 秒 |
 | `npm test`（2026-12-28） | MXC 执行器来自 `@microsoft/mxc-sdk@1.3.0` 的随包 x64 二进制；DSH `0.3.0-rc.5`（npm 安装布局）；Node `v26.15.0`；npm `12.2.3`；Windows 11 26H2 build `26300.10253`（x64）；MXC 沙箱外 | 156 pass / 0 fail / 0 skip | 约 32 秒 |
+| `npm test`（2026-12-29） | MXC 执行器来自 `@microsoft/mxc-sdk@1.3.0` 的随包 x64 二进制；DSH `0.4.0-rc.1`（npm 安装布局）；Node `v26.15.1`；npm `12.2.3`；Windows 11 26H2 build `26300.10251`（x64）；MXC 沙箱外 | 158 pass / 0 fail / 0 skip | 约 17 秒 |
 
 完整测试在 MXC 沙箱外运行。
 
@@ -128,11 +129,11 @@ node runner.js --policy <base64url-json> -- <argv...>
 
 ### 3.1 覆盖率
 
-2026-12-28 的两组 156 项测试快照均尚未包含覆盖率运行，因此不给出覆盖率百分比基线；覆盖率命令见第 1 节。`--experimental-test-coverage` 会向 Node 子进程注入 `NODE_V8_COVERAGE`；测试仅在覆盖率模式下忽略受限工作负载无法写宿主 coverage 目录所产生的 stderr 噪声，其余 stderr 仍逐字断言。`control-bridge.js` 在 MXC 容器内由工作负载执行，不计入宿主 V8 coverage 报告；其行为由真实 MXC 集成测试覆盖。
+2026-12-28 的两组 156 项与 2026-12-29 的一组 158 项测试快照均尚未包含覆盖率运行，因此不给出覆盖率百分比基线；覆盖率命令见第 1 节。`--experimental-test-coverage` 会向 Node 子进程注入 `NODE_V8_COVERAGE`；测试仅在覆盖率模式下忽略受限工作负载无法写宿主 coverage 目录所产生的 stderr 噪声，其余 stderr 仍逐字断言。`control-bridge.js` 在 MXC 容器内由工作负载执行，不计入宿主 V8 coverage 报告；其行为由真实 MXC 集成测试覆盖。
 
 ### 3.2 在线重载修复验证（2026-12-29）
 
-在隔离 `DSH_HOME` 的 `web` profile 下用 `dsh web` 与临时打包的插件 tarball 验证：运行中首次安装、`removeBundle` 卸载、再次安装均返回 `application: "applied"`，无警告；`listPlugins` 中各阶段分别显示 `include:sandbox` 或 `include:sandbox-mxc` 唯一 `active`；同一 profile 冷启动后 `include:sandbox-mxc` 为 `active`、内置 `include:sandbox` 禁用。本次变更运行的新增/受影响用例为 `plugin`（2 项）、`prompt` 与 `manifest`（12 项）及 `provider` / `provider-failure` 中不依赖嵌套 MXC 的用例（4 项）；完整 `npm test` 需在 MXC 沙箱外重跑后再更新第 3 节基线数字。
+在隔离 `DSH_HOME` 的 `web` profile 下用 `dsh web` 与临时打包的插件 tarball 验证：运行中首次安装、`removeBundle` 卸载、再次安装均返回 `application: "applied"`，无警告；`listPlugins` 中各阶段分别显示 `include:sandbox` 或 `include:sandbox-mxc` 唯一 `active`；同一 profile 冷启动后 `include:sandbox-mxc` 为 `active`、内置 `include:sandbox` 禁用。本次变更运行的新增/受影响用例为 `plugin`（2 项）、`prompt` 与 `manifest`（12 项）及 `provider` / `provider-failure` 中不依赖嵌套 MXC 的用例（4 项）。2026-12-29 的独立复验在隔离 `DSH_HOME` 下重复运行中首次安装、卸载与重装，均返回 `application: "applied"`，并以注入 `sandbox` 服务的 `pwsh-sandbox` / `fs-sandbox` 行在各阶段保持 `active` 证明 `ctx.sandbox` 真实挂载，全程无服务重复注册错误；同日在 MXC 沙箱外重跑完整 `npm test`（158 pass / 0 fail / 0 skip，约 17 秒），结果已记入第 3 节。
 
 ## 4. 手动核对与未自动化
 
