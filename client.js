@@ -14,6 +14,7 @@ window.__ModuleLoader__.load({
     const { useCallback, useEffect, useRef, useState } = React
     const NS = 'settings.sandboxMxc'
     const ROUTE = 'api/sandbox-mxc/support-status'
+    const TITLE_ID = 'dsh-sandbox-mxc-title'
     const UI_CAPABILITIES = [
       'canBlockClipboardRead',
       'canBlockClipboardWrite',
@@ -34,7 +35,6 @@ window.__ModuleLoader__.load({
     ]
 
     const zh = {
-      nav: 'MXC 沙箱',
       title: '沙箱支持状态',
       description: '在宿主运行 wxc-exec --probe，并展示插件依赖的 ProcessContainer / BaseContainer 能力。',
       refresh: '刷新',
@@ -48,6 +48,7 @@ window.__ModuleLoader__.load({
       statusError: '检查失败',
       summarySupported: '此 Windows 系统提供了必须的 BaseContainer 能力。',
       summaryUnsupported: '此 Windows 系统未完全提供必须的 BaseContainer 能力。',
+      unsupportedHint: '需要 Windows 11 24H2 或更高版本，并安装 2026 年 10 月或之后的月度累积更新。',
       summaryError: '宿主探测未完成，详见下方错误。',
       probeError: '探测错误',
       baseContainer: 'BaseContainer',
@@ -82,7 +83,6 @@ window.__ModuleLoader__.load({
     }
 
     const en = {
-      nav: 'MXC sandbox',
       title: 'Sandbox support status',
       description: 'Runs wxc-exec --probe on the Host and shows the ProcessContainer / BaseContainer capabilities the plugin relies on.',
       refresh: 'Refresh',
@@ -96,6 +96,7 @@ window.__ModuleLoader__.load({
       statusError: 'Check failed',
       summarySupported: 'This Windows system provides the required BaseContainer capabilities.',
       summaryUnsupported: 'This Windows system does not provide all required BaseContainer capabilities.',
+      unsupportedHint: 'Requires Windows 11 24H2 or later, with the October 2026 or later monthly cumulative update installed.',
       summaryError: 'The Host probe did not complete. See the error below.',
       probeError: 'Probe error',
       baseContainer: 'BaseContainer',
@@ -148,18 +149,19 @@ window.__ModuleLoader__.load({
       ".dsh-sandbox-mxc-dot::after { content: ''; position: absolute; inset: 20%; border-radius: 50%; corner-shape: round; background: currentColor; }",
       '.dsh-sandbox-mxc-caption { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }',
       '.dsh-sandbox-mxc-summary-text { margin: 0; color: var(--dsw-alias-label-secondary); }',
+      '.dsh-sandbox-mxc-hint { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }',
       '.dsh-sandbox-mxc-section-title { margin: 0 0 4px; font-size: 13px; line-height: 20px; font-weight: 500; }',
       '.dsh-sandbox-mxc-subsection { margin-top: 12px; padding-top: 12px; border-top: 0.5px solid var(--dsw-alias-border-l2); }',
       '.dsh-sandbox-mxc-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; padding: 4px 0; box-sizing: border-box; }',
       '.dsh-sandbox-mxc-row + .dsh-sandbox-mxc-row { border-top: 0.5px solid var(--dsw-alias-border-l2); }',
-      '.dsh-sandbox-mxc-row-label { min-width: 0; color: var(--dsw-alias-label-secondary); }',
-      '.dsh-sandbox-mxc-row-value { flex: none; text-align: right; }',
+      '.dsh-sandbox-mxc-row-label { min-width: 0; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }',
+      '.dsh-sandbox-mxc-row-value { flex: 0 1 auto; min-width: 0; text-align: right; overflow-wrap: anywhere; }',
       '.dsh-sandbox-mxc-ok { color: var(--dsw-alias-state-success-primary); }',
       '.dsh-sandbox-mxc-bad { color: var(--dsw-alias-state-error-primary); }',
       '.dsh-sandbox-mxc-muted { color: var(--dsw-alias-label-tertiary); }',
       '.dsh-sandbox-mxc-error { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dsw-alias-state-error-primary); font-family: var(--ds-font-family-code); font-size: 12px; line-height: 18px; }',
       '.dsh-sandbox-mxc-warning-list { margin: 0; padding-left: 18px; color: var(--dsw-alias-state-warn-primary); }',
-      '.dsh-sandbox-mxc-warning-list li { margin: 2px 0; }',
+      '.dsh-sandbox-mxc-warning-list li { margin: 2px 0; overflow-wrap: anywhere; }',
     ].join(' ')
 
     function isObject(value) {
@@ -193,8 +195,8 @@ window.__ModuleLoader__.load({
     }
 
     function errorCard(title, detail, key) {
-      return h('div', { className: 'dsh-sandbox-mxc-card', key },
-        h('h3', { className: 'dsh-sandbox-mxc-section-title' }, title),
+      return h('div', { className: 'dsh-sandbox-mxc-card', role: 'alert', key },
+        h('h5', { className: 'dsh-sandbox-mxc-section-title' }, title),
         h('pre', { className: 'dsh-sandbox-mxc-error' }, String(detail)))
     }
 
@@ -261,7 +263,7 @@ window.__ModuleLoader__.load({
       const children = [h('style', { key: 'style' }, CSS)]
       children.push(h('div', { className: 'dsh-sandbox-mxc-header', key: 'header' },
         h('div', { className: 'dsh-sandbox-mxc-heading' },
-          h('h2', { className: 'dsh-sandbox-mxc-title' }, t('title')),
+          h('h4', { className: 'dsh-sandbox-mxc-title', id: TITLE_ID }, t('title')),
           h('p', { className: 'dsh-sandbox-mxc-description' }, t('description'))),
         h('button', {
           type: 'button',
@@ -296,7 +298,10 @@ window.__ModuleLoader__.load({
             caption === ''
               ? null
               : h('span', { className: 'dsh-sandbox-mxc-caption' }, caption)),
-          h('p', { className: 'dsh-sandbox-mxc-summary-text' }, presentation.summary)))
+          h('p', { className: 'dsh-sandbox-mxc-summary-text' }, presentation.summary),
+          data.status === 'unsupported'
+            ? h('p', { className: 'dsh-sandbox-mxc-hint' }, t('unsupportedHint'))
+            : null))
 
         if (data.status === 'error' && data.error !== undefined) {
           children.push(errorCard(t('probeError'), data.error, 'probe-error'))
@@ -317,28 +322,28 @@ window.__ModuleLoader__.load({
           const optionalRows = OPTIONAL_FIELDS.map(([field, key]) =>
             row(field, t(key), boolText(t, facts[field]), boolTone(facts[field], false)))
           children.push(h('div', { className: 'dsh-sandbox-mxc-card', key: 'base-container' },
-            h('h3', { className: 'dsh-sandbox-mxc-section-title' }, t('baseContainer')),
+            h('h5', { className: 'dsh-sandbox-mxc-section-title' }, t('baseContainer')),
             requiredRows,
             h('div', { className: 'dsh-sandbox-mxc-subsection' },
-              h('h3', { className: 'dsh-sandbox-mxc-section-title' }, t('optionalCapabilities')),
+              h('h6', { className: 'dsh-sandbox-mxc-section-title' }, t('optionalCapabilities')),
               optionalRows)))
 
           const uiCapabilities = isObject(facts.uiCapabilities) ? facts.uiCapabilities : {}
           children.push(h('div', { className: 'dsh-sandbox-mxc-card', key: 'ui' },
-            h('h3', { className: 'dsh-sandbox-mxc-section-title' }, t('uiCapabilities')),
+            h('h5', { className: 'dsh-sandbox-mxc-section-title' }, t('uiCapabilities')),
             UI_CAPABILITIES.map(capability =>
               row(capability, t(capability), boolText(t, uiCapabilities[capability]), boolTone(uiCapabilities[capability], true)))))
         }
 
         if (warnings.length > 0) {
           children.push(h('div', { className: 'dsh-sandbox-mxc-card', key: 'warnings' },
-            h('h3', { className: 'dsh-sandbox-mxc-section-title' }, t('warnings')),
+            h('h5', { className: 'dsh-sandbox-mxc-section-title' }, t('warnings')),
             h('ul', { className: 'dsh-sandbox-mxc-warning-list' },
               warnings.map((warning, index) => h('li', { key: index }, String(warning))))))
         }
       }
 
-      return h('section', { className: 'dsh-sandbox-mxc-support', 'aria-label': t('nav') }, children)
+      return h('section', { className: 'dsh-sandbox-mxc-support', 'aria-labelledby': TITLE_ID }, children)
     }
 
     return {

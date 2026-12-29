@@ -159,6 +159,12 @@ test('client bundle registers the plugin-details page without requiring Web serv
   assert.equal(dictionaries[0].namespace, 'settings.sandboxMxc')
   assert.equal(typeof dictionaries[0].dictionary.zh.title, 'string')
   assert.equal(typeof dictionaries[0].dictionary.en.title, 'string')
+  assert.match(dictionaries[0].dictionary.zh.unsupportedHint, /Windows 11 24H2/u)
+  assert.match(dictionaries[0].dictionary.zh.unsupportedHint, /2026 年 10 月/u)
+  assert.match(dictionaries[0].dictionary.zh.unsupportedHint, /月度累积更新/u)
+  assert.match(dictionaries[0].dictionary.en.unsupportedHint, /Windows 11 24H2/u)
+  assert.match(dictionaries[0].dictionary.en.unsupportedHint, /October 2026/u)
+  assert.match(dictionaries[0].dictionary.en.unsupportedHint, /monthly cumulative update/u)
   assert.equal(sections.length, 1)
   assert.equal(sections[0].options.name, 'plugins.bundle.config')
   assert.equal(sections[0].options.key, '@chuikingshek/dsh-sandbox-mxc')
@@ -168,6 +174,10 @@ test('client bundle registers the plugin-details page without requiring Web serv
   const tree = sections[0].component({ t: key => 'settings.sandboxMxc.' + key })
   assert.equal(tree.type, 'section')
   assert.equal(tree.props.className, 'dsh-sandbox-mxc-support')
+  assert.equal(tree.props['aria-labelledby'], 'dsh-sandbox-mxc-title')
+  const title = findNode(tree, node => node.type === 'h4' && node.props?.id === 'dsh-sandbox-mxc-title')
+  assert.equal(textOf(title), 'settings.sandboxMxc.title')
+  assert.equal(flattenTree(tree).some(node => ['h1', 'h2', 'h3'].includes(node.type)), false)
   const loading = tree.children.flat(Infinity).find(child => child !== null && child.type === 'div' && child.props?.role === 'status')
   assert.equal(loading?.children?.[0], 'settings.sandboxMxc.loading')
 
@@ -176,6 +186,9 @@ test('client bundle registers the plugin-details page without requiring Web serv
   const classNames = [...style.children[0].matchAll(/\.([a-z][a-z0-9-]*)/g)].map(match => match[1])
   assert.ok(classNames.length > 0)
   for (const className of classNames) assert.ok(className.startsWith('dsh-sandbox-mxc-'), className)
+  assert.match(style.children[0], /\.dsh-sandbox-mxc-warning-list li \{[^}]*overflow-wrap: anywhere/u)
+  assert.match(style.children[0], /\.dsh-sandbox-mxc-row-label \{[^}]*overflow-wrap: anywhere/u)
+  assert.match(style.children[0], /\.dsh-sandbox-mxc-row-value \{[^}]*overflow-wrap: anywhere/u)
 })
 
 test('refresh keeps the previous status visible and shows failed refreshes above it', async () => {
@@ -251,6 +264,12 @@ test('refresh keeps the previous status visible and shows failed refreshes above
     assert.ok(textOf(tree).includes(t('statusSupported')))
     assert.ok(textOf(tree).includes('base-container'))
     assert.equal(textOf(tree).includes(t('refreshing')), false)
+    assert.equal(textOf(tree).includes(t('unsupportedHint')), false)
+    const headings = flattenTree(tree).filter(node => /^h[1-6]$/.test(node.type))
+    assert.ok(headings.some(node => node.type === 'h4' && node.props?.id === 'dsh-sandbox-mxc-title'))
+    assert.ok(headings.some(node => node.type === 'h5' && textOf(node) === t('baseContainer')))
+    assert.ok(headings.some(node => node.type === 'h6' && textOf(node) === t('optionalCapabilities')))
+    assert.equal(headings.some(node => ['h1', 'h2', 'h3'].includes(node.type)), false)
 
     const refresh = findNode(tree, node => node.type === 'button')
     refresh.props.onClick()
@@ -276,6 +295,7 @@ test('refresh keeps the previous status visible and shows failed refreshes above
     assert.ok(errorIndex !== -1)
     assert.ok(summaryIndex > errorIndex, 'the refresh error must appear above retained data')
     assert.ok(textOf(cards[errorIndex]).includes('HTTP 500'))
+    assert.equal(cards[errorIndex].props.role, 'alert')
     const retryButton = findNode(tree, node => node.type === 'button')
     assert.equal(retryButton.props.disabled, false)
     assert.equal(textOf(retryButton), t('retry'))
@@ -319,6 +339,7 @@ test('refresh keeps the previous status visible and shows failed refreshes above
     assert.ok(probeErrorIndex !== -1)
     assert.ok(probeSummaryIndex > probeErrorIndex, 'the probe error must appear above retained data')
     assert.ok(textOf(probeCards[probeErrorIndex]).includes('probe failed'))
+    assert.equal(probeCards[probeErrorIndex].props.role, 'alert')
     const probeRetry = findNode(tree, node => node.type === 'button')
     assert.equal(textOf(probeRetry), t('retry'))
     const retainedSummary = findNode(tree, node => hasClass(node, 'dsh-sandbox-mxc-summary'))
@@ -327,6 +348,33 @@ test('refresh keeps the previous status visible and shows failed refreshes above
     assert.ok(textOf(tree).includes('base-container'))
     assert.ok(textOf(tree).includes(t('warnings')))
     assert.ok(textOf(tree).includes('second'))
+    assert.equal(textOf(tree).includes(t('unsupportedHint')), false)
+
+    // A successful retry can replace the old status with unsupported data and show its requirement hint.
+    probeRetry.props.onClick()
+    assert.equal(pending.length, 5)
+    pending[4].resolve({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        status: 'unsupported',
+        checkedAt: '2026-12-30T00:00:10.000Z',
+        warnings: [],
+        facts: {
+          tier: 'appcontainer-bfs',
+          needsDaclAugmentation: true,
+          baseContainerApiPresent: false,
+          baseContainerSupportsIngressHostLoopbackAllow: false,
+          uiCapabilities: {},
+        },
+      }),
+    })
+    await flush()
+    tree = runtime.render(Component, { t })
+    assert.equal(textOf(tree).includes(t('probeError')), false)
+    assert.ok(textOf(tree).includes(t('statusUnsupported')))
+    assert.equal(textOf(findNode(tree, node => hasClass(node, 'dsh-sandbox-mxc-hint'))), t('unsupportedHint'))
+    assert.equal(textOf(findNode(tree, node => node.type === 'button')), t('refresh'))
   } finally {
     runtime.unmount()
     if (previousWindow === undefined) delete globalThis.window
