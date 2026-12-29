@@ -4,7 +4,7 @@
 
 ## 决策记录
 
-下表是当前实现的设计基线；D1–D8 是已确认的沙箱语义取舍，D9 是当前运行时执行器架构，D10 是模型提示文本对齐。
+下表是当前实现的设计基线；D1–D8 是已确认的沙箱语义取舍，D9 是当前运行时执行器架构，D10 是模型提示文本对齐，D11 是在线重载时的 provider 挂载时序。
 
 | 编号 | 决策 | 实现 |
 | --- | --- | --- |
@@ -18,6 +18,7 @@
 | D8 | 不满足 BaseContainer（T1）条件一律 fail closed，不降级、不回退到未受限执行或其他 backend。 | provider 在返回 argv 前通过随包 `wxc-exec --probe` 校验 host 的 T1 与 10 项 UI 能力，失败时报告 `SandboxUnavailableError`，成功结果缓存于 provider；runner 每次对实际 one-shot 配置执行请求 probe。UI 固定 `ui: { disable: false }`（否则 `node.exe`/`pwsh.exe` 无法启动），其余 UI 字段保持默认拒绝；runner 启动前失败与 `wxc-exec` dispatch failure 归一化为 `mxc-runner:` + 退出码 127。probe 告警仅作可选能力诊断，升级执行器时需复核其语义。`danger-full-access` 不经过 provider，误传同样 fail closed。 |
 | D9 | 运行时直接调用随包 `wxc-exec.exe`，不加载 `@microsoft/mxc-sdk` 或使用进程内 FFI；`x64` 与 `arm64` 随包提供，不支持的架构在启动前失败。 | `src/wxc-exec.js` 按 `process.arch` 选择 `bin/wxc-exec.exe` 或 `bin/arm64/wxc-exec.exe`；one-shot 配置通过 `MXC_CONFIG_BASE64` 与 `--config-env` 传递。SDK 仅作为精确锁定的开发依赖，用于提供经校验的执行器二进制，运行时 npm 依赖为空。 |
 | D10 | 在模型上下文中对齐额外可写根的提示文本：仅当 DSH 的 `sandbox:policy` 文本含描述 Windows 额外可写根限制的固定句时移除该句，并把上下文条目改名为 `sandbox:policy:mxc`，使后续 `refreshContext` 不再用上游注册的 provider 原文覆盖；其他模式或无额外根时保持原文。 | `src/prompt.js` 实现固定句匹配与改写；`src/provider.js` 在构造时以 `prepend` 注册 `system-prompt/assemble` waterfall 监听。移除后 Windows 模型不再收到这条只适用于内置沙箱的限制说明；macOS/Linux 的 DSH 原生文本仍包含该句，额外可写根的进程层语义与其他平台对齐；固定句依赖 DSH 当前文案，DSH 升级后需重验；改写场景下的上下文归属名称为 `sandbox:policy:mxc`。 |
+| D11 | 在线安装、升级、卸载及重装时，不在旧 `sandbox` 提供方释放前抢先注册服务：bundle 入口先检查 `sandbox` 的服务表，仍被占用就等待 `internal/service` 释放事件后再实例化 provider；冷启动或服务空闲时立即注册。 | `src/plugin.js` 的 `MxcSandboxPlugin` 是默认导出；`src/provider.js` 的 `MxcSandboxProvider` 仍继承 `SandboxProvider` 并在构造时注册 `ctx.sandbox`。这规避 DSH Loader 并发禁用旧行与启用新行所产生的 `service "sandbox" has been registered at <LocalSandboxProvider>`，不改变正常启动、卸载后的服务归属与 provider 行为。 |
 
 ## 与 DSH / 内置 Windows backend 的已知差异
 

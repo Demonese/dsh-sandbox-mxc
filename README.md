@@ -22,10 +22,6 @@ dsh plugin --profile <profile> add @chuikingshek/dsh-sandbox-mxc
 
 需要固定版本时，在包名后追加 `@<version>`（例如 `@0.2.0`）。
 
-### 安装后报错
-
-如果已经安装该插件，升级版本、卸载后重装会红字报错 `service "sandbox" has been registered at <LocalSandboxProvider>`，重启 DSH 就能解决。
-
 ## 功能
 
 - 通过 bundle patch 禁用内置 `sandbox` 行并插入 `sandbox-mxc` 行，替换内置沙箱实现
