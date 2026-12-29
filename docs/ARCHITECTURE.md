@@ -44,6 +44,16 @@ DSH base 中与 sandbox seam 相关的行为：`sandbox`（`@deepseek-ai/dsh-san
 - 禁用内置 `sandbox` 行的附带影响：其随包提供的 Windows ACL 诊断 skill 也不会加载；本插件不提供替代诊断 skill。
 - 运行时 npm 依赖为空；`@deepseek-ai/dsh-sandbox` 声明为 peer 依赖，provider 从中导入 `SandboxProvider`、错误类型和策略辅助函数。该包同时出现在 `devDependencies` 中，供仓库开发和测试解析；`dsh plugin add` 的 peer 警告可忽略。
 
+### 2.1 插件详情页支持状态
+
+支持状态页面是纯 Web 客户端功能，不参与 provider 挂载，也不成为 Headless 或 ACP 组合的依赖：
+
+- `src/support-status.js` 将 host 级 `wxc-exec --probe` 原始 JSON 过滤为白名单：保留 `tier`、`needsDaclAugmentation`、`warnings`、`error`、`baseContainerApiPresent`、`nativeCaptureAvailable`、`baseContainerSupportsDenyPaths`、`baseContainerSupportsEnumeratePaths`、`baseContainerSupportsIngressHostLoopbackAllow`、`baseContainerSupportsIdentitylessLoopbackProxy` 与 `uiCapabilities` 的 10 项；`guardedCaptureAvailable`、`bfscfgPresent`、`bfsCompiledIn`、`isolationSessionAvailable`、`hyperlightAvailable` 不发送到浏览器。
+- 支持状态按当前 T1 义务计算：`tier` 必须为 `base-container`，`needsDaclAugmentation` 必须为 `false`，`baseContainerApiPresent` 与 `baseContainerSupportsIngressHostLoopbackAllow` 必须为 `true`，10 项 UI 能力必须全部为 `true`；`error` 与探测失败会得到 `error` 状态，探测返回的 `warnings` 只作诊断展示。
+- `src/settings-route.js` 在 `ctx.inject(["connection"], ...)` 中注册精确 Fetch 路由 `GET /api/sandbox-mxc/support-status`。Connection 将其限制为 owner Peer 并返回 `no-store` JSON；每次页面刷新都会通过异步 `probeWxcAsync()` 重新运行 host probe（与同步探测共用 5 秒超时与输出上限，不阻塞 Host 事件循环）。没有 `connection` 服务的 headless/ACP 组合不注册该路由，插件正常提供 `ctx.sandbox`。
+- 浏览器半侧 `client.js` 通过 `package.json` 的 `dsh.client.platform: "web"` 与 `./client` 导出提供，使用 `plugins.bundle.config`（以包名为 key）只在插件详情页展示，不出现在 DSH 设置导航；只依赖基线 React 与 `ctx.locale`，不导入任何 DSH Client 包。页面按“必需 BaseContainer 字段 / 可选能力 / UI 限制”分组展示，刷新期间保留旧数据并显示检查中状态；刷新请求失败或探测返回 `error` 时，若已有可用数据则在旧数据上方显示错误并保留重试操作，若尚无可用数据则直接展示失败状态。旧数据只在当前组件实例存活期间保留，整页重载/重新进入插件页不会保留；Probe 失败时保留错误详情。
+- 支持状态页使用宿主详情页的标题层级：组件标题为 `h4`、卡片标题为 `h5`、可选能力小节为 `h6`；`section` 通过 `aria-labelledby` 指向可见标题，错误卡片使用 `role="alert"`。`unsupported` 状态补充“Windows 11 24H2+ 与 2026 年 10 月或之后的月度累积更新”的要求提示；警告、字段行文本与提示文本允许长词换行。
+
 ## 3. Seam 契约与 provider
 
 `@deepseek-ai/dsh-sandbox` 的 `SandboxProvider` 要求 `confine(argv, policy, signal)` 返回 `ConfinedArgv`（`argv`、`enforcement`、`denialSignatures`、`runnerFailureRules`），且不得对受限策略静默返回未受限 argv。`MxcSandboxProvider`（`src/provider.js`）只返回 runner wrapper 或抛错。
@@ -74,7 +84,7 @@ DSH base 中与 sandbox seam 相关的行为：`sandbox`（`@deepseek-ai/dsh-san
 ### 3.3 Host 校验缓存、并发与 abort
 
 - 缓存是 provider 进程级模块状态（`hostVerified`），只缓存**成功**的 host 发现；失败不缓存，后续 `confine()` 会重新尝试并 fail closed。缓存粒度是 Node 进程，不是持久配置。
-- host 探测完全同步：`wxc-exec --probe` 通过 `spawnSync` 执行，Node 事件循环内不会出现并行在途探测；除上一行的成功缓存外，没有共享的探测状态或失败缓存。
+- provider 的 host 探测完全同步：`wxc-exec --probe` 通过 `spawnSync` 执行，Node 事件循环内不会出现并行在途探测；除上一行的成功缓存外，没有共享的探测状态或失败缓存。
 - 每个调用方只在自己的入口检查 `signal`。同步探测期间不会观察 abort；探测完成后也不会再次检查。
 - 缓存只覆盖 host 级检查，不是对具体请求的保证：runner 每次启动前对实际 one-shot 配置运行 `wxc-exec --probe --config-env` 并重新校验 T1/UI 事实，host 状态变化后仍会 fail closed。
 - 当前验证环境中的 host 探测耗时和真实启动耗时不构成契约；`wxc-exec --probe` 设有 5 秒超时、4 MiB 输出上限，超时或超限按探测失败处理。

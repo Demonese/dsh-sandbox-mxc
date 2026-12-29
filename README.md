@@ -32,6 +32,7 @@ dsh plugin --profile <profile> add @chuikingshek/dsh-sandbox-mxc
 - 通过 Windows BaseContainer，支持 DSH 沙箱语义 `read-only` 与 `workspace-write`，并报告为 `enforcement: partial`（详细边界见 [限制与验证缺口](docs/LIMITATIONS.md)）
 - `workspace-write` 读写范围含工作区和 `additionalWritableRoots` 列出的文件夹，与 macos、linux 平台上行为一致
 - 在模型上下文中移除 DSH 描述 Windows 额外可写根限制的固定句，使提示不再与进程层的实际授权矛盾（见 [设计决策](docs/DECISIONS.md) D10）
+- 在插件详情页提供支持状态，读取 `wxc-exec --probe` 并展示 ProcessContainer / BaseContainer 能力；该页面是可选 Web UI 依赖，headless/ACP 组合不启用它时 provider 仍正常工作
 
 ## 环境要求
 
@@ -49,7 +50,7 @@ dsh plugin --profile <profile> add @chuikingshek/dsh-sandbox-mxc
 | [安装与使用](docs/INSTALLATION.md) | 环境要求、安装/升级/回滚/卸载、隔离验证与使用示例 |
 | [架构与运行流程](docs/ARCHITECTURE.md) | provider/runner 结构、策略映射、控制通道、生命周期与失败分类 |
 | [MXC 执行器与接口](docs/MXC-INTEGRATION.md) | 随包执行器来源、T1 校验、行为约束、one-shot 配置与升级重验 |
-| [设计决策](docs/DECISIONS.md) | D1–D10 决策及与内置 Windows backend 的差异 |
+| [设计决策](docs/DECISIONS.md) | D1–D12 决策及与内置 Windows backend 的差异 |
 | [限制与验证缺口](docs/LIMITATIONS.md) | 安全/语义限制、已知差异与验证缺口 |
 | [测试与验证](docs/TESTING.md) | 测试方式、覆盖范围与验证记录 |
 | [开发与发布](docs/DEVELOPMENT.md) | 开发命令、打包流程、目录结构、当前实现状态与升级重验 |

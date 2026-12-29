@@ -10,6 +10,7 @@ import {
   WXC_SUPPORTED_ARCHITECTURES,
   buildWxcEnvironment,
   probeWxc,
+  probeWxcAsync,
   resolveWxcExecutablePath,
   spawnWxc,
 } from '../src/wxc-exec.js'
@@ -66,9 +67,10 @@ test('probe and spawn resolve the architecture before any launch', () => {
   const moduleUrl = pathToFileURL(join(root, 'src', 'wxc-exec.js')).href
   const script = [
     "Object.defineProperty(process, 'arch', { value: 'ia32' })",
-    `const { probeWxc, spawnWxc } = await import(${JSON.stringify(moduleUrl)})`,
+    `const { probeWxc, probeWxcAsync, spawnWxc } = await import(${JSON.stringify(moduleUrl)})`,
     'const messages = []',
     'try { probeWxc() } catch (error) { messages.push(error.message) }',
+    'try { await probeWxcAsync() } catch (error) { messages.push(error.message) }',
     'try { await spawnWxc({}) } catch (error) { messages.push(error.message) }',
     'process.stdout.write(JSON.stringify(messages))',
   ].join('; ')
@@ -80,14 +82,14 @@ test('probe and spawn resolve the architecture before any launch', () => {
   assert.equal(result.error, undefined)
   assert.equal(result.status, 0, result.stderr)
   const messages = JSON.parse(result.stdout)
-  assert.equal(messages.length, 2)
+  assert.equal(messages.length, 3)
   for (const message of messages) {
     assert.match(message, /wxc-exec supports only x64 and arm64 CPU architectures/u)
     assert.match(message, /no executable is bundled for ia32/u)
   }
 })
 
-test('ships the bundled executor and can run the host probe against it', t => {
+test('ships the bundled executor and can run the host probe against it', async t => {
   let executable
   try {
     executable = resolveWxcExecutablePath()
@@ -102,6 +104,17 @@ test('ships the bundled executor and can run the host probe against it', t => {
     return
   }
   assert.doesNotThrow(() => assertRequestProbe(probeWxc()))
+  const order = []
+  const pending = probeWxcAsync().then(result => {
+    order.push('probe')
+    return result
+  })
+  await new Promise(resolve => setImmediate(() => {
+    order.push('setImmediate')
+    resolve()
+  }))
+  assert.deepEqual(order, ['setImmediate'], 'the asynchronous probe must not block the event loop')
+  assertRequestProbe(await pending)
 })
 
 test('rejects unsupported stdio modes before spawning', async () => {
@@ -117,9 +130,13 @@ test('rejects a non-boolean captureStderr option before spawning', async () => {
 
 test('surfaces wxc-exec request probe failures with its stderr detail', {
   skip: process.platform !== 'win32' && 'wxc-exec is a Windows executable',
-}, () => {
+}, async () => {
   assert.throws(
     () => probeWxc({}),
+    /wxc-exec --probe exited with code 1: Configuration parse error/u,
+  )
+  await assert.rejects(
+    () => probeWxcAsync({}),
     /wxc-exec --probe exited with code 1: Configuration parse error/u,
   )
 })

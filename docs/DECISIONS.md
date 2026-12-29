@@ -4,7 +4,7 @@
 
 ## 决策记录
 
-下表是当前实现的设计基线；D1–D8 是已确认的沙箱语义取舍，D9 是当前运行时执行器架构，D10 是模型提示文本对齐，D11 是在线重载时的 provider 挂载时序。
+下表是当前实现的设计基线；D1–D8 是已确认的沙箱语义取舍，D9 是当前运行时执行器架构，D10 是模型提示文本对齐，D11 是在线重载时的 provider 挂载时序，D12 是插件详情页支持状态的可选 UI 依赖与探测字段过滤。
 
 | 编号 | 决策 | 实现 |
 | --- | --- | --- |
@@ -19,6 +19,7 @@
 | D9 | 运行时直接调用随包 `wxc-exec.exe`，不加载 `@microsoft/mxc-sdk` 或使用进程内 FFI；`x64` 与 `arm64` 随包提供，不支持的架构在启动前失败。 | `src/wxc-exec.js` 按 `process.arch` 选择 `bin/wxc-exec.exe` 或 `bin/arm64/wxc-exec.exe`；one-shot 配置通过 `MXC_CONFIG_BASE64` 与 `--config-env` 传递。SDK 仅作为精确锁定的开发依赖，用于提供经校验的执行器二进制，运行时 npm 依赖为空。 |
 | D10 | 在模型上下文中对齐额外可写根的提示文本：仅当 DSH 的 `sandbox:policy` 文本含描述 Windows 额外可写根限制的固定句时移除该句，并把上下文条目改名为 `sandbox:policy:mxc`，使后续 `refreshContext` 不再用上游注册的 provider 原文覆盖；其他模式或无额外根时保持原文。 | `src/prompt.js` 实现固定句匹配与改写；`src/provider.js` 在构造时以 `prepend` 注册 `system-prompt/assemble` waterfall 监听。移除后 Windows 模型不再收到这条只适用于内置沙箱的限制说明；macOS/Linux 的 DSH 原生文本仍包含该句，额外可写根的进程层语义与其他平台对齐；固定句依赖 DSH 当前文案，DSH 升级后需重验；改写场景下的上下文归属名称为 `sandbox:policy:mxc`。 |
 | D11 | 在线安装、升级、卸载及重装时，不在旧 `sandbox` 提供方释放前抢先注册服务：bundle 入口先检查 `sandbox` 的服务表，仍被占用就等待 `internal/service` 释放事件后再实例化 provider；冷启动或服务空闲时立即注册。 | `src/plugin.js` 的 `apply(ctx)` 是具名导出的 bundle 入口；`src/provider.js` 的 `MxcSandboxProvider` 仍继承 `SandboxProvider` 并在构造时注册 `ctx.sandbox`。这规避 DSH Loader 并发禁用旧行与启用新行所产生的 `service "sandbox" has been registered at <LocalSandboxProvider>`，不改变正常启动、卸载后的服务归属与 provider 行为。 |
+| D12 | 插件详情页支持状态只展示与 ProcessContainer / BaseContainer 相关的 `wxc-exec --probe` 字段，且 Web UI 是可选依赖：headless 与 ACP 组合不挂载 `connection` 时，provider 仍独立工作，不请求浏览器能力。 | `src/support-status.js` 以白名单保留 `tier`、`needsDaclAugmentation`、`warnings`、`error`、`baseContainerApiPresent`、`nativeCaptureAvailable`、`baseContainerSupports*` 与 `uiCapabilities` 的 10 项，丢弃 `guardedCaptureAvailable`、`bfscfgPresent`、`bfsCompiledIn`、`isolationSessionAvailable`、`hyperlightAvailable`。`src/settings-route.js` 在 `ctx.inject(['connection'], ...)` 中注册 owner-only 的 `GET /api/sandbox-mxc/support-status` 精确 Fetch 路由（`no-store`）；无 `connection` 时跳过注册。`client.js` 通过 `dsh.client.platform: "web"` 与 `./client` 导出，使用 `plugins.bundle.config`（以包名为 key）只在插件详情页展示，不出现在 DSH 设置导航，只读取该过滤后的状态。 |
 
 ## 与 DSH / 内置 Windows backend 的已知差异
 

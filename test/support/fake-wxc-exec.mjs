@@ -104,6 +104,11 @@ export function probeWxc(config) {
   return goodProbe()
 }
 
+/** Async probes share the same fake behavior as the synchronous route. */
+export async function probeWxcAsync(config) {
+  return probeWxc(config)
+}
+
 export async function spawnWxc(_config, options = {}) {
   log('spawn')
   const mode = behavior()

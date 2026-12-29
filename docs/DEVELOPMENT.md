@@ -68,6 +68,7 @@ npm stage approve <stage-id>
 | 路径 | 职责 |
 | --- | --- |
 | `index.js` | 插件入口：具名导出 `apply(ctx)` 与 `MxcSandboxProvider` |
+| `client.js` | Web 插件详情页的浏览器 bundle：使用 `plugins.bundle.config`（以包名为 key）展示支持状态，读取 Host 过滤后的数据，使用基线 React 与 `ctx.locale` |
 | `runner.js` | MXC runner 入口：CLI → payload → request → one-shot 配置 → probe → 信号处理 → 直接启动 `wxc-exec`（普通/控制模式）→ wait 或 bridge proxy → dispatch failure 判定 → exitCode → 释放 |
 | `src/provider.js` | `confine()`：策略映射、argv/完整 wrapper 校验、同步 host T1 探测与成功缓存、返回 runner argv/执行事实 |
 | `src/policy.js` | DSH `SandboxPolicy` → runner payload；ambient 盘符根、workspace/额外根、卷根与 UNC 拒绝 |
@@ -76,8 +77,10 @@ npm stage approve <stage-id>
 | `src/runner-cli.js` | 严格解析 `--policy <payload> -- <argv...>` |
 | `src/runner-request.js` | runner 侧 MXC 请求构建：cwd、写路径物理校验、环境、UI/网络、命令序列化、控制 bridge 包装 |
 | `src/base-container.js` | 通过随包 `wxc-exec --probe` 执行 host/请求 T1 校验；`assertRequestProbe`、`preflightBaseContainerHost`、`probeBaseContainerRequest` |
+| `src/support-status.js` | 过滤 `wxc-exec --probe` 白名单字段并计算插件详情页支持状态 |
+| `src/settings-route.js` | 在可选 `connection` 服务存在时注册 `GET /api/sandbox-mxc/support-status` owner-only 路由；headless/ACP 不注册 |
 | `src/wxc-config.js` | runner 请求转换为 `wxc-exec --config-env` 的 one-shot 1.0.0 配置 |
-| `src/wxc-exec.js` | 按 `process.arch` 选择随包 x64/arm64 `wxc-exec.exe`；同步 probe、stdio 启动、环境构造与失败诊断 |
+| `src/wxc-exec.js` | 按 `process.arch` 选择随包 x64/arm64 `wxc-exec.exe`；同步/异步 probe、stdio 启动、环境构造与失败诊断 |
 | `src/wxc-failure.js` | 跟踪/转发 stderr，解析末行 MXC 错误信封并识别 wxc-exec dispatch failure，提供控制模式 stderr tap |
 | `src/subprocess-control.js` | DSH 控制 marker 检测、fd 7 继承 Socket 打开、bridge argv 构造 |
 | `src/control-frames.js` | bridge 帧编解码（`MXC1`/类型/长度）与 raw fallback |
@@ -89,14 +92,14 @@ npm stage approve <stage-id>
 | `src/contract.js` | 127/前缀、denial 签名、runner failure 规则、`partial` |
 | `src/errors.js` | 单行限长错误详情 |
 | `cordis.patch.yml` | 禁用内置 `sandbox` 行，插入 `sandbox-mxc` 行；其他消费者保持不变 |
-| `locale/{en,zh}.json` | Plugin Manager 显示元数据 |
+| `locale/{en,zh}.json` | Plugin Manager 显示元数据；详情页文案由 `client.js` 注册到 `ctx.locale` |
 | `docs/` | 按主题拆分的文档，见下方列表 |
-| `test/` | 清单/行尾、单元、provider、fake 执行器、runner 集成与支持文件 |
+| `test/` | 清单/行尾、单元、客户端 bundle、provider、fake 执行器、runner 集成与支持文件 |
 | `scripts/` | GitHub Actions 辅助脚本：顺序安装并测试各 DSH 版本、汇总结果并设置最终状态；由工作流调用，不随 npm 包发布 |
 | `icon.svg` | 插件图标 |
 | `bin/` | 随包执行器：`bin/wxc-exec.exe`（x64）与 `bin/arm64/wxc-exec.exe`（arm64）；上游 MIT 许可见 `bin/wxc-exec.LICENSE.md` |
 | `samples/` | 本地验证记录样例，不随包发布 |
-| `package.json` | 插件清单：版本、`license`、`engines`、`exports`/`files`、`publishConfig`、`repository`/`homepage`/`bugs`、`scripts`（`test`、`pack:dist`）、`dsh.bundle` 声明与开发依赖（无运行时依赖） |
+| `package.json` | 插件清单：版本、`license`、`engines`、`exports`/`files`、`publishConfig`、`repository`/`homepage`/`bugs`、`scripts`（`test`、`pack:dist`）、`dsh.bundle` / `dsh.client` 声明与开发依赖（无运行时依赖） |
 | `LICENSE` | MIT 许可文本 |
 
 项目文档共八份：根目录的 [README](../README.md)，以及 `docs/` 下的 [安装与使用](INSTALLATION.md)、[架构与运行流程](ARCHITECTURE.md)、[MXC 执行器与接口](MXC-INTEGRATION.md)、[设计决策](DECISIONS.md)、[限制与验证缺口](LIMITATIONS.md)、[测试与验证](TESTING.md)、[开发与发布](DEVELOPMENT.md)。仓库另有 `samples/` 下两篇本地验证记录与 `bin/wxc-exec.LICENSE.md` 上游许可文本，不计入这八份。
@@ -172,6 +175,6 @@ npm stage approve <stage-id>
 - [安装与使用](INSTALLATION.md)：安装、验证、升级与卸载
 - [架构与运行流程](ARCHITECTURE.md)：架构、控制通道与生命周期
 - [MXC 执行器与接口](MXC-INTEGRATION.md)：执行器来源、T1 判定、行为约束与 one-shot 配置
-- [设计决策](DECISIONS.md)：D1–D10 与已知差异
+- [设计决策](DECISIONS.md)：D1–D12 与已知差异
 - [限制与验证缺口](LIMITATIONS.md)：完整限制与验证缺口
 - [测试与验证](TESTING.md)：测试套件与验证记录

@@ -26,6 +26,7 @@
 - **provider 的 host 检查**：`preflightBaseContainerHost()` 先要求 `process.platform === "win32"`，再同步运行 `wxc-exec.exe --probe`（无请求配置），校验输出后缓存成功结果。该调用设置 5 秒超时与 4 MiB 输出上限；超时、非零退出、无效 JSON 或字段不满足都视为探测失败。
 - **runner 的请求检查**：`probeBaseContainerRequest(config)` 以构造出的完整 one-shot 配置运行 `wxc-exec.exe --probe --config-env`，校验同一组 T1/UI 字段。每次启动都执行，不缓存。
 - `wxc-exec --probe` 的 `--help` 说明：不带配置时探测原生 ProcessContainer 支持并输出 JSON；带配置时若原生 ProcessContainer 无法执行该请求，则以退出码 `1` 退出。请求 probe 可能先输出带 `error` 字段的 JSON 再以 `1` 退出，`probeWxc()` 会把该对象交给上层校验并报告原生原因。
+- `probeWxcAsync()` 复用同一组参数、5 秒超时、输出上限与解析逻辑，但通过异步子进程执行；支持状态路由使用该路径，避免页面打开/刷新阻塞 Host 事件循环。
 
 当前判定只使用随包 CLI 的 `--probe` 输出，并固定请求 `processcontainer` one-shot 执行；CLI 的 `--help` 还列出其他 backend/生命周期选项，但这些选项不被请求，也不参与判定。
 
@@ -53,7 +54,7 @@
 ### 2.3 Provider 缓存与 runner 复验
 
 - provider 仅在**成功**后把进程级 `hostVerified` 置为 `true`；失败不缓存，下一次 `confine()` 重新探测。成功后同一进程不再执行 host probe。
-- host 探测是同步调用，因此没有并发在途探测或共享 Promise；abort signal 只在 `confine()` 入口检查，同步探测无法被中断。
+- provider 的 host 探测是同步调用，因此没有并发在途探测或共享 Promise；abort signal 只在 `confine()` 入口检查，同步探测无法被中断。
 - runner 不依赖 provider 的成功缓存，只对本次实际 one-shot 配置执行请求 probe，确保本次启动仍满足 T1/UI 条件。
 - 两层失败的表现不同：provider 探测失败包装为 `SandboxUnavailableError`（`SANDBOX_UNAVAILABLE`），不返回 argv；runner 的请求 probe 失败写入单行 `mxc-runner: ...` 并以 `127` 退出，工作负载不启动。
 

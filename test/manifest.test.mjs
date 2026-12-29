@@ -68,10 +68,12 @@ test('manifest declares the expected DSH bundle, platform, and engine requiremen
     platforms: ['win32'],
     patch: './cordis.patch.yml',
   })
+  assert.deepEqual(pkg.dsh.client, { platform: 'web' })
   assert.equal(pkg.peerDependencies['@deepseek-ai/dsh-sandbox'], '>=0.3.0-rc.1')
   assert.equal(pkg.devDependencies['@deepseek-ai/dsh-sandbox'], '>=0.3.0-rc.1')
   assert.deepEqual(pkg.exports, {
     '.': './index.js',
+    './client': './client.js',
     './runner': './runner.js',
     './locale/*.json': './locale/*.json',
     './icon': './icon.svg',
@@ -104,6 +106,7 @@ test('the bundle patch disables the stock sandbox row and inserts the MXC provid
 test('runtime, metadata, and documentation files are present and listed for packaging', () => {
   for (const path of [
     'index.js',
+    'client.js',
     'runner.js',
     'src/provider.js',
     'src/policy.js',
@@ -124,6 +127,8 @@ test('runtime, metadata, and documentation files are present and listed for pack
     'src/errors.js',
     'src/contract.js',
     'src/prompt.js',
+    'src/support-status.js',
+    'src/settings-route.js',
     'cordis.patch.yml',
     'locale/en.json',
     'locale/zh.json',
@@ -143,7 +148,7 @@ test('runtime, metadata, and documentation files are present and listed for pack
   ]) {
     assert.equal(existsSync(join(root, path)), true, `${path} must exist`)
   }
-  for (const entry of ['index.js', 'runner.js', 'src', 'cordis.patch.yml', 'locale/*.json', 'icon.svg', 'docs', 'bin', 'README.md', 'LICENSE']) {
+  for (const entry of ['index.js', 'client.js', 'runner.js', 'src', 'cordis.patch.yml', 'locale/*.json', 'icon.svg', 'docs', 'bin', 'README.md', 'LICENSE']) {
     assert.ok(pkg.files.includes(entry), `package.json files must include ${entry}`)
   }
   const icon = statSync(join(root, 'icon.svg'))
@@ -211,6 +216,22 @@ test('runtime, metadata, and documentation files are present and listed for pack
       )
     }
   }
+})
+
+test('npm package allowlist excludes repository-only scripts and workflows', () => {
+  assert.deepEqual(pkg.files, [
+    'index.js',
+    'client.js',
+    'runner.js',
+    'src',
+    'cordis.patch.yml',
+    'locale/*.json',
+    'icon.svg',
+    'docs',
+    'bin',
+    'README.md',
+    'LICENSE',
+  ], 'package.json files must stay the exact publish allowlist; scripts/ and .github/ are repository-only')
 })
 
 test('locale metadata is complete for both shipped languages', () => {
