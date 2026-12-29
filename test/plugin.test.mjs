@@ -9,12 +9,19 @@ const dshSkip = runtimeRoot === undefined
   ? 'DSH peer packages are unavailable (set DSH_INSTALL_DIR or install devDependencies)'
   : false
 
+test('exports the named apply(ctx) plugin entry without a default export', async () => {
+  const entry = await import('../index.js')
+  assert.equal(typeof entry.apply, 'function')
+  assert.equal(entry.default, undefined)
+})
+
 test('mounts MxcSandboxProvider immediately when the sandbox service is free', { skip: dshSkip }, async () => {
   const { Context } = await import('@deepseek-ai/cordis')
   const { SandboxProvider } = await import('@deepseek-ai/dsh-sandbox')
-  const { default: MxcSandboxPlugin, MxcSandboxProvider } = await import('../index.js')
+  const entry = await import('../index.js')
+  const { MxcSandboxProvider } = entry
   const ctx = new Context()
-  const fiber = ctx.plugin(MxcSandboxPlugin)
+  const fiber = ctx.plugin(entry)
   await fiber
   try {
     assert.ok(ctx.get('sandbox') instanceof MxcSandboxProvider)
@@ -27,7 +34,8 @@ test('mounts MxcSandboxProvider immediately when the sandbox service is free', {
 
 test('waits for a still-bound previous provider to release the sandbox service', { skip: dshSkip }, async () => {
   const { Context, Service } = await import('@deepseek-ai/cordis')
-  const { default: MxcSandboxPlugin, MxcSandboxProvider } = await import('../index.js')
+  const entry = await import('../index.js')
+  const { MxcSandboxProvider } = entry
   let releaseConsumer
   const consumerGate = new Promise(resolve => { releaseConsumer = resolve })
 
@@ -57,7 +65,7 @@ test('waits for a still-bound previous provider to release the sandbox service',
   assert.equal(ctx.get('sandbox'), undefined, 'strict lookup ignores an unloading provider')
   assert.ok(ctx.get('sandbox', false) instanceof PreviousProvider, 'the old binding still occupies the store')
 
-  const fiber = ctx.plugin(MxcSandboxPlugin)
+  const fiber = ctx.plugin(entry)
   await fiber
   try {
     assert.ok(ctx.get('sandbox', false) instanceof PreviousProvider, 'the plugin waits while the old binding exists')

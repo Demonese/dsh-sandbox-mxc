@@ -69,7 +69,7 @@ node runner.js --policy <base64url-json> -- <argv...>
 - 运行时、元数据、必需文档（`README.md` 与 `docs/` 下各专题文档）、`bin/wxc-exec.LICENSE.md` 与 `LICENSE` 存在，`docs/`、`bin`、`README.md`、`LICENSE` 列入打包清单；README 与 docs 的本地 Markdown 链接可解析；
 - 随包 x64 与 arm64 的 `wxc-exec.exe` 均存在，SHA-256 分别匹配固定的 x64/arm64 哈希；在已安装开发依赖时还与 `@microsoft/mxc-sdk@1.3.0` 对应架构二进制比对；
 - `locale/en.json`、`locale/zh.json` 元数据完整，`icon.svg` 符合图标约束；
-- `.gitattributes` 强制 LF 并保持 `*.exe` 为二进制；所有仓库文本文件使用 LF，所有 JavaScript 文件通过 `node --check`。
+- `.gitattributes` 强制 LF 并保持 `*.exe` 为二进制；仓库中未忽略目录内的文本文件使用 LF，所有 JavaScript 文件通过 `node --check`（清单扫描跳过 `.gitignore` 列出的构建、缓存与依赖目录）。
 
 ### 2.2 单元测试
 
@@ -90,7 +90,7 @@ node runner.js --policy <base64url-json> -- <argv...>
 - `policy`：拒绝 `read-only` / `workspace-write` 之外的模式；`read-only` 的 ambient 只读根、忽略额外可写根、接受缺失或卷根 workspace 但不授予写；拒绝非绝对、UNC、解析到 UNC 的 workspace；`workspace-write` 映射 canonical workspace 与额外根；缺失/文件/相对/卷根/符号链接额外根由 DSH 或本插件拒绝。
 - `provider`：注册为 `ctx.sandbox` 且 `await ctx.sandbox.describe() === undefined`；映射为 runner argv 与执行事实（`enforcement: partial`、denial 签名、runner failure 规则），并用 DSH 的 `classifyRunnerFailure` / `matchesSignature` 校验 127 与非零分类；每次 `confine()` 读取宿主 `LOCALAPPDATA`（环境变化与缺失值场景）；启动前拒绝不可强制执行策略、卷根写授权、缺失或符号链接额外根（相对额外根由 `policy` 用例覆盖）、无效 argv 与已 abort 的调用；额外根在 `workspace-write` 授予、`read-only` 忽略；写入拒绝测试断言实际观察到 `EPERM`/`EACCES`；provider 包装的 argv 经 runner 真实执行，验证 `workspace-write` 写入成功与 `read-only` 写入被拒。
 - `provider-failure`：通过 `fake-wxc-hook.mjs` 重定向 `src/wxc-exec.js`，验证 host/UI 预检失败报告为 `SANDBOX_UNAVAILABLE`；失败不缓存、成功缓存，失败后可重试并缓存后续成功；完整 wrapper 命令行长度在 host 校验前拒绝。
-- `plugin`：验证 `MxcSandboxPlugin` 在 `sandbox` 服务空闲时立即挂载 `MxcSandboxProvider`；当旧 provider 仍在卸载、其绑定尚未从服务表移除（严格 `ctx.get('sandbox')` 已返回 `undefined`）时，插件保持激活并等待 `internal/service`，旧绑定释放后才注册 `ctx.sandbox`，插件 fiber 卸载后服务表恢复为空。
+- `plugin`：验证入口具名导出 `apply(ctx)` 且没有默认导出；`apply(ctx)` 在 `sandbox` 服务空闲时立即挂载 `MxcSandboxProvider`；当旧 provider 仍在卸载、其绑定尚未从服务表移除（严格 `ctx.get('sandbox')` 已返回 `undefined`）时，插件保持激活并等待 `internal/service`，旧绑定释放后才注册 `ctx.sandbox`，插件 fiber 卸载后服务表恢复为空。
 - `prompt`：纯函数仅在 `sandbox:policy` 文本含 DSH 描述 Windows 额外可写根限制的固定句时删除该句并改名为 `sandbox:policy:mxc`，其他上下文和文本保持不变；通过真实 DSH `SystemPrompt` 服务验证装配结果、`refreshContext()` 保留改写结果，以及插件卸载后恢复上游原文；并确认 DSH `sandbox-policy` 包仍包含该固定句，防止文案漂移后改写静默失效。
 - `runner-failure-classification`：通过同一 fake hook 验证启动后的 `wait` 失败/非法结果归为生命周期错误而非启动失败；正常 `wait` 后 `dispose` 抛错仍保留工作负载退出码；fake `spawn` 拒绝、请求 probe 拒绝、probe UI 能力失败仍归入启动失败；空必填环境在 probe 前拒绝；PTC 最小环境在 provider 提供 Host hint 时可启动；模拟信号在 spawn 期间杀掉 fake 工作负载、kill 失败被吞掉且仍转发退出码；工作负载退出 127 不添加启动失败前缀；退出码 `1`/`0xFFFFFFFF` 的完整信封归一化为启动失败，而非信封/错误退出码/零退出不误分类；控制模式 fake dispatch failure 也归一化；控制模式 fake spawn 拒绝时关闭继承的控制 socket。
 
@@ -115,7 +115,7 @@ node runner.js --policy <base64url-json> -- <argv...>
 
 ## 3. 结果与验证快照
 
-以下为 2026-12-28 两组与 2026-12-29 一组完整测试的环境快照；换机器或换版本后需重跑，数字会变。
+以下为 2026-12-28 两组、2026-12-29 一组与 2026-12-30 七组完整测试的环境快照；换机器或换版本后需重跑，数字会变。
 
 | 命令 / 模式 | 环境 | 结果 | 耗时 |
 | --- | --- | --- | --- |
@@ -134,6 +134,20 @@ node runner.js --policy <base64url-json> -- <argv...>
 ### 3.2 在线重载修复验证（2026-12-29）
 
 在隔离 `DSH_HOME` 的 `web` profile 下用 `dsh web` 与临时打包的插件 tarball 验证：运行中首次安装、`removeBundle` 卸载、再次安装均返回 `application: "applied"`，无警告；`listPlugins` 中各阶段分别显示 `include:sandbox` 或 `include:sandbox-mxc` 唯一 `active`；同一 profile 冷启动后 `include:sandbox-mxc` 为 `active`、内置 `include:sandbox` 禁用。本次变更运行的新增/受影响用例为 `plugin`（2 项）、`prompt` 与 `manifest`（12 项）及 `provider` / `provider-failure` 中不依赖嵌套 MXC 的用例（4 项）。2026-12-29 的独立复验在隔离 `DSH_HOME` 下重复运行中首次安装、卸载与重装，均返回 `application: "applied"`，并以注入 `sandbox` 服务的 `pwsh-sandbox` / `fs-sandbox` 行在各阶段保持 `active` 证明 `ctx.sandbox` 真实挂载，全程无服务重复注册错误；同日在 MXC 沙箱外重跑完整 `npm test`（158 pass / 0 fail / 0 skip，约 17 秒），结果已记入第 3 节。
+
+### 3.3 `apply(ctx)` 入口多版本验证（2026-12-30）
+
+将插件入口改为具名 `apply(ctx)` 导出后，在 MXC 沙箱外分别以 7 个 DSH 版本运行完整 `npm test`。环境：MXC 执行器来自 `@microsoft/mxc-sdk@1.3.0` 的随包 x64 二进制；Node `v26.15.0`；npm `12.2.3`；Windows 11 26H2 build `26300.10253`（x64）；MXC 沙箱外。`plugin` 用例通过模块命名空间（`{ apply, MxcSandboxProvider }`）调用 `ctx.plugin()`，覆盖具名 `apply` 导出形态。
+
+| DSH 版本 | 结果 | 耗时 |
+| --- | --- | --- |
+| `0.3.0-rc.1` | 159 pass / 0 fail / 0 skip | 约 33 秒 |
+| `0.3.0-rc.2` | 159 pass / 0 fail / 0 skip | 约 33 秒 |
+| `0.3.0-rc.3` | 159 pass / 0 fail / 0 skip | 约 31 秒 |
+| `0.3.0-rc.4` | 159 pass / 0 fail / 0 skip | 约 28 秒 |
+| `0.3.0-rc.5` | 159 pass / 0 fail / 0 skip | 约 30 秒 |
+| `0.4.0-rc.1` | 159 pass / 0 fail / 0 skip | 约 29 秒 |
+| `0.4.0-rc.2` | 159 pass / 0 fail / 0 skip | 约 30 秒 |
 
 ## 4. 手动核对与未自动化
 

@@ -24,9 +24,9 @@ if (mode !== 'wrapper-limit') {
 }
 
 const { Context } = await import('@deepseek-ai/cordis')
-const { default: MxcSandboxPlugin } = await import('../../index.js')
+const { apply } = await import('../../index.js')
 const ctx = new Context()
-const fiber = ctx.plugin(MxcSandboxPlugin)
+const fiber = ctx.plugin(apply)
 await fiber
 try {
   const argv = ['cmd.exe', '/c', 'exit', '0']

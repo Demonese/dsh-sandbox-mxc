@@ -90,7 +90,7 @@ test('keeps the rewritten sandbox policy context through refreshContext', { skip
   const { default: SystemPrompt } = await import(systemPromptUrl)
   const { default: SessionProjectionRegistry } = await import(sessionProjectionUrl)
   const { default: PersistedSessionDataService } = await import(persistedSessionDataUrl)
-  const { default: MxcSandboxPlugin } = await import('../index.js')
+  const { apply } = await import('../index.js')
   const ctx = new Context()
   try {
     await ctx.plugin(PersistedSessionDataService)
@@ -102,7 +102,7 @@ test('keeps the rewritten sandbox policy context through refreshContext', { skip
       text: () => WORKSPACE_WRITE_TEXT,
       interpolate: false,
     })
-    const fiber = ctx.plugin(MxcSandboxPlugin)
+    const fiber = ctx.plugin(apply)
     await fiber
     const accepted = await ctx.systemPrompt.assemble()
     assert.deepEqual(accepted.contexts, [

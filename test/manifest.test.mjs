@@ -12,11 +12,25 @@ const sha256 = path => createHash('sha256').update(readFileSync(join(root, path)
 const pkg = readJson('package.json')
 const lock = readJson('package-lock.json')
 
-/** List repository files without descending into `.git` or `node_modules`. */
+/** Directories ignored by the repository (see `.gitignore`) and never repository text. */
+const ignoredDirectories = new Set([
+  '.git',
+  'node_modules',
+  'dist',
+  'build',
+  'out',
+  'coverage',
+  '.cache',
+  '.npm-cache',
+  '.idea',
+  '.vscode',
+])
+
+/** List repository files without descending into ignored directories. */
 function listFiles(dir, files = []) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {
-      if (entry.name === '.git' || entry.name === 'node_modules') continue
+      if (ignoredDirectories.has(entry.name)) continue
       listFiles(join(dir, entry.name), files)
     } else if (entry.isFile()) {
       files.push(join(dir, entry.name))

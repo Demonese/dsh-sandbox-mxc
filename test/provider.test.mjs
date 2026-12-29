@@ -36,9 +36,9 @@ const runnerPath = fileURLToPath(new URL('../runner.js', import.meta.url))
 
 async function withProvider(run) {
   const { Context } = await import('@deepseek-ai/cordis')
-  const { default: MxcSandboxPlugin, MxcSandboxProvider } = await import('../index.js')
+  const { apply, MxcSandboxProvider } = await import('../index.js')
   const ctx = new Context()
-  const fiber = ctx.plugin(MxcSandboxPlugin)
+  const fiber = ctx.plugin(apply)
   await fiber
   try {
     return await run(ctx, MxcSandboxProvider)
@@ -55,11 +55,10 @@ function tempRoot(t, prefix = 'dsh-mxc-provider-') {
 
 test('MxcSandboxProvider registers as ctx.sandbox and keeps describe() undefined', { skip: dshSkip }, async () => {
   const { SandboxProvider } = await import('@deepseek-ai/dsh-sandbox')
-  const { default: MxcSandboxPlugin, MxcSandboxProvider, MxcSandboxPlugin: NamedPlugin } = await import('../index.js')
-  assert.equal(MxcSandboxPlugin, NamedPlugin)
+  const { apply, MxcSandboxProvider } = await import('../index.js')
 
   const ctx = new (await import('@deepseek-ai/cordis')).Context()
-  const fiber = ctx.plugin(MxcSandboxPlugin)
+  const fiber = ctx.plugin(apply)
   await fiber
   try {
     assert.ok(ctx.sandbox instanceof MxcSandboxProvider)

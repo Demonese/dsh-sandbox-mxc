@@ -67,7 +67,7 @@ npm stage approve <stage-id>
 
 | 路径 | 职责 |
 | --- | --- |
-| `index.js` | 插件入口：导出 `MxcSandboxProvider`（默认/命名导出） |
+| `index.js` | 插件入口：具名导出 `apply(ctx)` 与 `MxcSandboxProvider` |
 | `runner.js` | MXC runner 入口：CLI → payload → request → one-shot 配置 → probe → 信号处理 → 直接启动 `wxc-exec`（普通/控制模式）→ wait 或 bridge proxy → dispatch failure 判定 → exitCode → 释放 |
 | `src/provider.js` | `confine()`：策略映射、argv/完整 wrapper 校验、同步 host T1 探测与成功缓存、返回 runner argv/执行事实 |
 | `src/policy.js` | DSH `SandboxPolicy` → runner payload；ambient 盘符根、workspace/额外根、卷根与 UNC 拒绝 |
