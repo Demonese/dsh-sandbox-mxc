@@ -39,6 +39,7 @@ DSH base 中与 sandbox seam 相关的行为：`sandbox`（`@deepseek-ai/dsh-san
 原因与约束：
 
 - 在 Windows 上禁用内置 provider 行，并插入 `sandbox-mxc` 行注册 `ctx.sandbox`。非 Windows 由 `dsh.bundle.platforms: ["win32"]` 在组合前跳过整个 bundle，内置提供方继续工作。
+- 在线重载：bundle 默认导出 `MxcSandboxPlugin`（`src/plugin.js`），先检查 `sandbox` 服务表；如果旧 provider 的绑定仍存在（包括旧 fiber 正在卸载、严格查询 `ctx.get('sandbox')` 已为 `undefined` 的窗口），它保持插件 fiber 激活并监听 `internal/service`，待旧绑定移除后再实例化 `MxcSandboxProvider` 注册 `ctx.sandbox`；服务空闲时（冷启动）立即注册。DSH Loader 并发执行旧行禁用与新行创建，直接注册会产生 `service "sandbox" has been registered at <LocalSandboxProvider>`，该等待逻辑使运行中的安装、升级、卸载后重装无需重启（见 [设计决策](DECISIONS.md) D11）。
 - 不得同时启用内置 `sandbox` 行：两个提供方会竞争同一个 `sandbox` 服务。bundle 的 patch 已禁用该行，手工修改 profile 时也不应恢复。
 - 禁用内置 `sandbox` 行的附带影响：其随包提供的 Windows ACL 诊断 skill 也不会加载；本插件不提供替代诊断 skill。
 - 运行时 npm 依赖为空；`@deepseek-ai/dsh-sandbox` 声明为 peer 依赖，provider 从中导入 `SandboxProvider`、错误类型和策略辅助函数。该包同时出现在 `devDependencies` 中，供仓库开发和测试解析；`dsh plugin add` 的 peer 警告可忽略。
