@@ -218,6 +218,22 @@ test('runtime, metadata, and documentation files are present and listed for pack
   }
 })
 
+test('npm package allowlist excludes repository-only scripts and workflows', () => {
+  assert.deepEqual(pkg.files, [
+    'index.js',
+    'client.js',
+    'runner.js',
+    'src',
+    'cordis.patch.yml',
+    'locale/*.json',
+    'icon.svg',
+    'docs',
+    'bin',
+    'README.md',
+    'LICENSE',
+  ], 'package.json files must stay the exact publish allowlist; scripts/ and .github/ are repository-only')
+})
+
 test('locale metadata is complete for both shipped languages', () => {
   for (const locale of ['en', 'zh']) {
     const { meta } = readJson(`locale/${locale}.json`)

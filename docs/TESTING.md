@@ -75,7 +75,7 @@ node runner.js --policy <base64url-json> -- <argv...>
 
 `test/manifest.test.mjs` 检查：
 
-- manifest 声明（`license` 为 MIT 且与 `package-lock.json` 一致，未设置 `private`，`publishConfig.access` 为 `public`，`repository`/`homepage`/`bugs` 指向仓库）、bundle 平台、`engines`、peer/devDependencies 范围、导出与打包清单；
+- manifest 声明（`license` 为 MIT 且与 `package-lock.json` 一致，未设置 `private`，`publishConfig.access` 为 `public`，`repository`/`homepage`/`bugs` 指向仓库）、bundle 平台、`engines`、peer/devDependencies 范围、导出与打包清单；`package.json` 的 `files` 精确等于发布白名单，仓库专用的 `scripts/`、`.github/` 等目录不会进入 npm 包；
 - 没有运行时 npm 依赖；`@microsoft/mxc-sdk` 只在 `devDependencies` 中精确锁定为 `1.3.0`，且 `package-lock.json` 与 manifest 一致；
 - `cordis.patch.yml` 禁用内置 `sandbox` 行并插入 `sandbox-mxc`；
 - 运行时、元数据、必需文档（`README.md` 与 `docs/` 下各专题文档）、`bin/wxc-exec.LICENSE.md` 与 `LICENSE` 存在，`docs/`、`bin`、`README.md`、`LICENSE` 列入打包清单；README 与 docs 的本地 Markdown 链接可解析；
