@@ -1,0 +1,55 @@
+# Manual compatibility sweep. Do not add push or pull_request triggers until
+# the project explicitly decides to run real MXC integration tests per change.
+#
+# GitHub's hosted x64 Windows runner image is Windows Server 2025, not the
+# Windows 11 24H2+ host class MXC documents for ProcessContainer. The hosted
+# Windows 11 ARM64 runner is used so the suite can exercise a supported host
+# instead of relying on tests that skip when BaseContainer is unavailable.
+name: DSH compatibility tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  DSH_VERSIONS: |
+    0.3.0-rc.1
+    0.3.0-rc.2
+    0.3.0-rc.3
+    0.3.0-rc.4
+    0.3.0-rc.5
+    0.4.0-rc.1
+    0.4.0-rc.2
+
+jobs:
+  test:
+    name: DSH compatibility (sequential)
+    runs-on: windows-11-arm
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.1.0
+        with:
+          node-version: '26.15.1'
+          cache: npm
+
+      - name: Install repository dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Verify BaseContainer host support
+        shell: pwsh
+        run: node --input-type=module -e "import { checkWxcHost } from './test/support/wxc-host.mjs'; const result = checkWxcHost(); console.log(result.reason); if (!result.available) process.exit(1)"
+
+      - name: Run all DSH versions sequentially
+        shell: pwsh
+        run: ./scripts/run-dsh-compatibility-tests.ps1
+
+      - name: Publish test summary
+        if: always()
+        shell: pwsh
+        run: ./scripts/publish-dsh-compatibility-summary.ps1
