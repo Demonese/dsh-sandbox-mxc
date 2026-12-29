@@ -1,0 +1,327 @@
+/**
+ * Web plugin-details page for @chuikingshek/dsh-sandbox-mxc.
+ *
+ * This browser bundle only registers the plugin-details configuration page. The Host plugin and
+ * the sandbox provider do not depend on it, so headless and ACP compositions
+ * run without any Web UI services. The page reads the filtered status from
+ * the Host route exposed by src/settings-route.js.
+ */
+window.__ModuleLoader__.load({
+  id: '@chuikingshek/dsh-sandbox-mxc',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+    const { useCallback, useEffect, useRef, useState } = React
+    const NS = 'settings.sandboxMxc'
+    const ROUTE = 'api/sandbox-mxc/support-status'
+    const UI_CAPABILITIES = [
+      'canBlockClipboardRead',
+      'canBlockClipboardWrite',
+      'canBlockInputInjection',
+      'canBlockInputMethodChanges',
+      'canBlockExternalUiObjects',
+      'canBlockGlobalUiNamespace',
+      'canBlockDesktopSwitching',
+      'canBlockLogoffOrShutdown',
+      'canBlockSystemParameterChanges',
+      'canBlockDisplaySettingsChanges',
+    ]
+    const OPTIONAL_FIELDS = [
+      ['nativeCaptureAvailable', 'nativeCapture'],
+      ['baseContainerSupportsDenyPaths', 'denyPaths'],
+      ['baseContainerSupportsEnumeratePaths', 'enumeratePaths'],
+      ['baseContainerSupportsIdentitylessLoopbackProxy', 'identitylessLoopbackProxy'],
+    ]
+
+    const zh = {
+      nav: 'MXC 沙箱',
+      title: '沙箱支持状态',
+      description: '在宿主运行 wxc-exec --probe，并展示插件依赖的 ProcessContainer / BaseContainer 能力。',
+      refresh: '刷新',
+      refreshing: '检查中…',
+      loading: '正在检查宿主支持状态…',
+      loadError: '无法读取支持状态',
+      retry: '重试',
+      checkedAt: '检查时间',
+      statusSupported: '可用',
+      statusUnsupported: '不可用',
+      statusError: '检查失败',
+      summarySupported: '此主机满足必需的 BaseContainer 与 ProcessContainer 能力。',
+      summaryUnsupported: '此主机未满足全部必需的 BaseContainer 或 ProcessContainer 能力。',
+      summaryError: '宿主探测未完成，详见下方错误。',
+      probeError: '探测错误',
+      baseContainer: 'BaseContainer',
+      optionalCapabilities: '可选能力',
+      uiCapabilities: 'UI 限制',
+      warnings: '警告',
+      tier: '隔离档位',
+      daclAugmentation: 'DACL 增强',
+      baseContainerApi: 'BaseContainer API',
+      hostLoopbackIngress: '主机 loopback 入站',
+      nativeCapture: '原生拒绝捕获',
+      denyPaths: '拒绝路径',
+      enumeratePaths: '路径枚举',
+      identitylessLoopbackProxy: '无身份 loopback 代理',
+      canBlockClipboardRead: '阻止读取剪贴板',
+      canBlockClipboardWrite: '阻止写入剪贴板',
+      canBlockInputInjection: '阻止输入注入',
+      canBlockInputMethodChanges: '阻止输入法切换',
+      canBlockExternalUiObjects: '阻止外部 UI 对象',
+      canBlockGlobalUiNamespace: '阻止全局 UI 命名空间',
+      canBlockDesktopSwitching: '阻止切换桌面',
+      canBlockLogoffOrShutdown: '阻止注销或关机',
+      canBlockSystemParameterChanges: '阻止系统参数更改',
+      canBlockDisplaySettingsChanges: '阻止显示设置更改',
+      unknown: '未知',
+      present: '存在',
+      notPresent: '不存在',
+      supported: '支持',
+      unsupported: '不支持',
+      notRequired: '不需要',
+      required: '需要',
+    }
+
+    const en = {
+      nav: 'MXC sandbox',
+      title: 'Sandbox support status',
+      description: 'Runs wxc-exec --probe on the Host and shows the ProcessContainer / BaseContainer capabilities the plugin relies on.',
+      refresh: 'Refresh',
+      refreshing: 'Checking…',
+      loading: 'Checking Host support…',
+      loadError: 'Could not read support status',
+      retry: 'Retry',
+      checkedAt: 'Checked at',
+      statusSupported: 'Supported',
+      statusUnsupported: 'Unsupported',
+      statusError: 'Check failed',
+      summarySupported: 'This Host satisfies the required BaseContainer and ProcessContainer capabilities.',
+      summaryUnsupported: 'This Host does not meet every required BaseContainer or ProcessContainer capability.',
+      summaryError: 'The Host probe did not complete. See the error below.',
+      probeError: 'Probe error',
+      baseContainer: 'BaseContainer',
+      optionalCapabilities: 'Optional capabilities',
+      uiCapabilities: 'UI restrictions',
+      warnings: 'Warnings',
+      tier: 'Isolation tier',
+      daclAugmentation: 'DACL augmentation',
+      baseContainerApi: 'BaseContainer API',
+      hostLoopbackIngress: 'Host loopback ingress',
+      nativeCapture: 'Native denial capture',
+      denyPaths: 'Denied paths',
+      enumeratePaths: 'Path enumeration',
+      identitylessLoopbackProxy: 'Identity-less loopback proxy',
+      canBlockClipboardRead: 'Block clipboard read',
+      canBlockClipboardWrite: 'Block clipboard write',
+      canBlockInputInjection: 'Block input injection',
+      canBlockInputMethodChanges: 'Block input method changes',
+      canBlockExternalUiObjects: 'Block external UI objects',
+      canBlockGlobalUiNamespace: 'Block global UI namespace',
+      canBlockDesktopSwitching: 'Block desktop switching',
+      canBlockLogoffOrShutdown: 'Block logoff or shutdown',
+      canBlockSystemParameterChanges: 'Block system parameter changes',
+      canBlockDisplaySettingsChanges: 'Block display settings changes',
+      unknown: 'Unknown',
+      present: 'Present',
+      notPresent: 'Not present',
+      supported: 'Supported',
+      unsupported: 'Unsupported',
+      notRequired: 'Not required',
+      required: 'Required',
+    }
+
+    const CSS = [
+      '.dsh-mxc-support { display: flex; flex-direction: column; gap: 16px; padding: 8px 0; font-size: 13px; line-height: 22px; color: var(--dsw-alias-label-primary); }',
+      '.dsh-mxc-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }',
+      '.dsh-mxc-heading { display: flex; flex-direction: column; gap: 4px; min-width: 0; }',
+      '.dsh-mxc-title { margin: 0; font-size: 14px; line-height: 22px; font-weight: 500; }',
+      '.dsh-mxc-description { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }',
+      '.dsh-mxc-button { flex: none; height: 32px; padding: 0 12px; border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md); color: var(--dsw-alias-label-primary); background: transparent; font: inherit; cursor: pointer; }',
+      '.dsh-mxc-button:disabled { opacity: 0.6; cursor: default; }',
+      '@media (hover: hover) { .dsh-mxc-button:not(:disabled):hover { background: var(--dsw-alias-interactive-bg-hover); } }',
+      '.dsh-mxc-button:focus-visible { outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }',
+      '.dsh-mxc-card { padding: 12px 16px; border: 0.5px solid var(--dsw-alias-settings-card-stroke); border-radius: var(--dsw-radius-xl); background: var(--dsw-alias-settings-card-fill); }',
+      '.dsh-mxc-summary { display: flex; flex-direction: column; gap: 4px; }',
+      '.dsh-mxc-status-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }',
+      '.dsh-mxc-status { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; }',
+      '.dsh-mxc-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }',
+      '.dsh-mxc-caption { color: var(--dsw-alias-label-tertiary); font-size: 12px; line-height: 18px; }',
+      '.dsh-mxc-summary-text { margin: 0; color: var(--dsw-alias-label-secondary); }',
+      '.dsh-mxc-section-title { margin: 0 0 4px; font-size: 13px; line-height: 22px; font-weight: 500; }',
+      '.dsh-mxc-subsection { margin-top: 12px; padding-top: 12px; border-top: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.dsh-mxc-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 32px; padding: 4px 0; box-sizing: border-box; }',
+      '.dsh-mxc-row + .dsh-mxc-row { border-top: 0.5px solid var(--dsw-alias-border-l2); }',
+      '.dsh-mxc-row-label { min-width: 0; color: var(--dsw-alias-label-secondary); }',
+      '.dsh-mxc-row-value { flex: none; text-align: right; }',
+      '.dsh-mxc-ok { color: var(--dsw-alias-state-success-primary); }',
+      '.dsh-mxc-bad { color: var(--dsw-alias-state-error-primary); }',
+      '.dsh-mxc-muted { color: var(--dsw-alias-label-tertiary); }',
+      '.dsh-mxc-error { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--dsw-alias-state-error-primary); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 18px; }',
+      '.dsh-mxc-warning-list { margin: 0; padding-left: 18px; color: var(--dsw-alias-state-warn-primary); }',
+      '.dsh-mxc-warning-list li { margin: 2px 0; }',
+    ].join(' ')
+
+    function isObject(value) {
+      return value !== null && typeof value === 'object' && !Array.isArray(value)
+    }
+
+    function boolText(t, value) {
+      return value === true ? t('supported') : value === false ? t('unsupported') : t('unknown')
+    }
+
+    function presenceText(t, value) {
+      return value === true ? t('present') : value === false ? t('notPresent') : t('unknown')
+    }
+
+    function boolTone(value, required) {
+      if (value === true) return 'ok'
+      if (value === false) return required ? 'bad' : 'muted'
+      return 'muted'
+    }
+
+    function row(field, label, value, tone) {
+      return h('div', { className: 'dsh-mxc-row', key: field, 'data-field': field },
+        h('span', { className: 'dsh-mxc-row-label' }, label),
+        h('span', { className: 'dsh-mxc-row-value' + (tone === undefined ? '' : ' dsh-mxc-' + tone) }, value))
+    }
+
+    function formatTime(value) {
+      const date = new Date(value)
+      if (Number.isNaN(date.getTime())) return String(value === undefined ? '' : value)
+      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    }
+
+    function errorCard(title, detail) {
+      return h('div', { className: 'dsh-mxc-card' },
+        h('h3', { className: 'dsh-mxc-section-title' }, title),
+        h('pre', { className: 'dsh-mxc-error' }, String(detail)))
+    }
+
+    function statusPresentation(t, status) {
+      if (status === 'supported') {
+        return { label: t('statusSupported'), summary: t('summarySupported'), tone: 'ok' }
+      }
+      if (status === 'unsupported') {
+        return { label: t('statusUnsupported'), summary: t('summaryUnsupported'), tone: 'bad' }
+      }
+      return { label: t('statusError'), summary: t('summaryError'), tone: 'bad' }
+    }
+
+    function SupportSection({ t }) {
+      const [data, setData] = useState(null)
+      const [fetchError, setFetchError] = useState(null)
+      const [loading, setLoading] = useState(true)
+      const controllerRef = useRef(null)
+      const load = useCallback(() => {
+        if (controllerRef.current !== null) controllerRef.current.abort()
+        const controller = new AbortController()
+        controllerRef.current = controller
+        setLoading(true)
+        setFetchError(null)
+        const url = new URL(ROUTE, document.baseURI).href
+        fetch(url, { signal: controller.signal, cache: 'no-store', headers: { accept: 'application/json' } })
+          .then(async response => {
+            if (!response.ok) throw new Error('HTTP ' + response.status)
+            const body = await response.json()
+            if (!isObject(body)) throw new Error('invalid response')
+            if (controller.signal.aborted) return
+            setData(body)
+            setLoading(false)
+          })
+          .catch(error => {
+            if (controller.signal.aborted) return
+            setData(null)
+            setFetchError(error instanceof Error ? error.message : String(error))
+            setLoading(false)
+          })
+      }, [])
+      useEffect(() => {
+        load()
+        return () => { controllerRef.current?.abort() }
+      }, [load])
+
+      const facts = data !== null && isObject(data.facts) ? data.facts : null
+      const warnings = data !== null && Array.isArray(data.warnings) ? data.warnings : []
+      const children = [h('style', { key: 'style' }, CSS)]
+      children.push(h('div', { className: 'dsh-mxc-header', key: 'header' },
+        h('div', { className: 'dsh-mxc-heading' },
+          h('h2', { className: 'dsh-mxc-title' }, t('title')),
+          h('p', { className: 'dsh-mxc-description' }, t('description'))),
+        h('button', {
+          type: 'button',
+          className: 'dsh-mxc-button',
+          onClick: load,
+          disabled: loading,
+        }, loading ? t('refreshing') : fetchError !== null ? t('retry') : t('refresh'))))
+
+      if (fetchError !== null) {
+        children.push(errorCard(t('loadError'), fetchError))
+      } else if (loading && data === null) {
+        children.push(h('div', { className: 'dsh-mxc-card', role: 'status', key: 'loading' }, t('loading')))
+      } else if (data !== null) {
+        const presentation = statusPresentation(t, data.status)
+        children.push(h('div', { className: 'dsh-mxc-card dsh-mxc-summary', 'aria-live': 'polite', key: 'summary' },
+          h('div', { className: 'dsh-mxc-status-line' },
+            h('span', { className: 'dsh-mxc-status dsh-mxc-' + presentation.tone },
+              h('span', { className: 'dsh-mxc-dot', 'aria-hidden': true }),
+              presentation.label),
+            data.checkedAt === undefined
+              ? null
+              : h('span', { className: 'dsh-mxc-caption' }, t('checkedAt') + ' ' + formatTime(data.checkedAt))),
+          h('p', { className: 'dsh-mxc-summary-text' }, presentation.summary)))
+
+        if (data.status === 'error' && data.error !== undefined) {
+          children.push(errorCard(t('probeError'), data.error))
+        }
+
+        if (facts !== null) {
+          const tier = facts.tier
+          const dacl = facts.needsDaclAugmentation
+          const requiredRows = [
+            row('tier', t('tier'), typeof tier === 'string' ? tier : t('unknown'),
+              tier === 'base-container' ? 'ok' : typeof tier === 'string' ? 'bad' : 'muted'),
+            row('needsDaclAugmentation', t('daclAugmentation'),
+              dacl === false ? t('notRequired') : dacl === true ? t('required') : t('unknown'),
+              dacl === false ? 'ok' : dacl === true ? 'bad' : 'muted'),
+            row('baseContainerApiPresent', t('baseContainerApi'), presenceText(t, facts.baseContainerApiPresent), boolTone(facts.baseContainerApiPresent, true)),
+            row('baseContainerSupportsIngressHostLoopbackAllow', t('hostLoopbackIngress'), boolText(t, facts.baseContainerSupportsIngressHostLoopbackAllow), boolTone(facts.baseContainerSupportsIngressHostLoopbackAllow, true)),
+          ]
+          const optionalRows = OPTIONAL_FIELDS.map(([field, key]) =>
+            row(field, t(key), boolText(t, facts[field]), boolTone(facts[field], false)))
+          children.push(h('div', { className: 'dsh-mxc-card', key: 'base-container' },
+            h('h3', { className: 'dsh-mxc-section-title' }, t('baseContainer')),
+            requiredRows,
+            h('div', { className: 'dsh-mxc-subsection' },
+              h('h3', { className: 'dsh-mxc-section-title' }, t('optionalCapabilities')),
+              optionalRows)))
+
+          const uiCapabilities = isObject(facts.uiCapabilities) ? facts.uiCapabilities : {}
+          children.push(h('div', { className: 'dsh-mxc-card', key: 'ui' },
+            h('h3', { className: 'dsh-mxc-section-title' }, t('uiCapabilities')),
+            UI_CAPABILITIES.map(capability =>
+              row(capability, t(capability), boolText(t, uiCapabilities[capability]), boolTone(uiCapabilities[capability], true)))))
+        }
+
+        if (warnings.length > 0) {
+          children.push(h('div', { className: 'dsh-mxc-card', key: 'warnings' },
+            h('h3', { className: 'dsh-mxc-section-title' }, t('warnings')),
+            h('ul', { className: 'dsh-mxc-warning-list' },
+              warnings.map((warning, index) => h('li', { key: index }, String(warning))))))
+        }
+      }
+
+      return h('section', { className: 'dsh-mxc-support', 'aria-label': t('nav') }, children)
+    }
+
+    return {
+      inject: ['slots', 'locale'],
+      apply(ctx) {
+        ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'sandbox-mxc: settings copy')
+        ctx.slots.inject('plugins.bundle.config', () => ctx.slots.register({
+          name: 'plugins.bundle.config',
+          key: '@chuikingshek/dsh-sandbox-mxc',
+          locale: NS,
+        }, SupportSection))
+      },
+    }
+  },
+})

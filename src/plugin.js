@@ -13,6 +13,7 @@
  * binding exists and the provider mounts immediately.
  */
 import { MxcSandboxProvider } from './provider.js'
+import { registerSupportStatusRoute } from './settings-route.js'
 
 const SERVICE_NAME = 'sandbox'
 
@@ -22,6 +23,9 @@ const SERVICE_NAME = 'sandbox'
  * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
  */
 export function apply(ctx) {
+  // The settings route is optional: it registers only when the Web connection
+  // service is mounted, so headless and ACP compositions keep the provider.
+  registerSupportStatusRoute(ctx)
   // `strict: false` inspects the service store even while the previous
   // provider's fiber is still unloading and therefore no longer active.
   if (ctx.get(SERVICE_NAME, false) === undefined) {

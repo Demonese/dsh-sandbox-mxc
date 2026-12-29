@@ -1,6 +1,6 @@
 # 限制与验证缺口
 
-本文列出安全与语义限制、与 DSH 及内置 Windows backend 的已知差异，以及尚未覆盖的验证场景。测试命令、自动化覆盖、结果与覆盖率说明见 [TESTING.md](TESTING.md)；D1–D10 决策及取舍理由见 [DECISIONS.md](DECISIONS.md)；实现与请求细节见 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [MXC-INTEGRATION.md](MXC-INTEGRATION.md)。
+本文列出安全与语义限制、与 DSH 及内置 Windows backend 的已知差异，以及尚未覆盖的验证场景。测试命令、自动化覆盖、结果与覆盖率说明见 [TESTING.md](TESTING.md)；D1–D12 决策及取舍理由见 [DECISIONS.md](DECISIONS.md)；实现与请求细节见 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [MXC-INTEGRATION.md](MXC-INTEGRATION.md)。
 
 ## 1. 安全与语义限制
 
@@ -27,7 +27,7 @@
 
 ## 2. 与 DSH / 内置 Windows backend 的已知差异
 
-下表从限制与影响角度列出差异；决策理由与 D1–D10 见 [DECISIONS.md](DECISIONS.md)，本文件不复制决策表。
+下表从限制与影响角度列出差异；决策理由与 D1–D12 见 [DECISIONS.md](DECISIONS.md)，本文件不复制决策表。
 
 | 项目 | DSH 内置 Windows backend（`windows-acl`） | 本插件（MXC BaseContainer T1） |
 | --- | --- | --- |
@@ -58,6 +58,6 @@
 - [README](../README.md)：项目概览与入口
 - [ARCHITECTURE.md](ARCHITECTURE.md)：架构、策略映射、控制通道、生命周期与失败分类
 - [MXC-INTEGRATION.md](MXC-INTEGRATION.md)：MXC 执行器、T1 校验、行为约束与 one-shot 配置
-- [DECISIONS.md](DECISIONS.md)：D1–D10 决策与已知差异
+- [DECISIONS.md](DECISIONS.md)：D1–D12 决策与已知差异
 - [TESTING.md](TESTING.md)：测试命令、覆盖范围与验证记录
 - [DEVELOPMENT.md](DEVELOPMENT.md)：开发命令、打包与升级重验流程

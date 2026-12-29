@@ -15,6 +15,41 @@ test('exports the named apply(ctx) plugin entry without a default export', async
   assert.equal(entry.default, undefined)
 })
 
+test('registers the support-status route only with an optional connection service', { skip: dshSkip }, async () => {
+  const { Context, Service } = await import('@deepseek-ai/cordis')
+  const entry = await import('../index.js')
+  const routes = []
+  class FakeConnection extends Service {
+    constructor(ctx) {
+      super(ctx, 'connection')
+      this.fetch = {
+        register: route => {
+          routes.push(route)
+          return () => {
+            const index = routes.indexOf(route)
+            if (index !== -1) routes.splice(index, 1)
+          }
+        },
+      }
+    }
+  }
+  const ctx = new Context()
+  const connection = ctx.plugin(FakeConnection)
+  await connection
+  const fiber = ctx.plugin(entry)
+  await fiber
+  await new Promise(resolve => setImmediate(resolve))
+  try {
+    assert.equal(routes.length, 1)
+    assert.equal(routes[0].path, '/api/sandbox-mxc/support-status')
+    assert.deepEqual(routes[0].methods, ['GET'])
+  } finally {
+    await fiber.dispose()
+    await connection.dispose()
+  }
+  assert.equal(routes.length, 0)
+})
+
 test('mounts MxcSandboxProvider immediately when the sandbox service is free', { skip: dshSkip }, async () => {
   const { Context } = await import('@deepseek-ai/cordis')
   const { SandboxProvider } = await import('@deepseek-ai/dsh-sandbox')

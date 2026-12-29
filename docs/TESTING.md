@@ -88,6 +88,8 @@ node runner.js --policy <base64url-json> -- <argv...>
 - `errors` / `win32-command`：错误值归一化为单行、按确定性省略号限长；Windows 命令行序列化覆盖程序路径与参数含空格或引号、空参数、尾随反斜杠、引号前反斜杠、tab/CR/LF、Unicode 代理对、长度上限（按 UTF-16 code unit）、非法 argv/NUL、shell 元字符，且不隐式包 `cmd.exe`。
 - `paths`：完全限定 Windows 路径、Win32 设备命名空间（保留扩展文件系统路径）、卷根识别、普通/扩展/混合大小写 UNC 与本地盘符区分、大小写不敏感比较和边界覆盖、去重（保留首个拼写）、现有目录 canonical 化（拒绝文件/缺失/相对路径，并解析 junction）、盘符枚举。
 - `base-container`：请求 probe 的 T1 放行与每种拒绝（fallback、DACL 增强、缺失 API、缺失 loopback/UI 能力）；host 预检的 Windows-only、注入 probe、CLI 失败包装；请求 probe 接收精确配置；所有 guard 错误为单行。这里使用注入 probe，不启动真实 MXC。
+- `support-status`：`wxc-exec --probe` 白名单过滤会丢弃旧 AppContainer/BFS、IsolationSession、Hyperlight 字段；必需 T1/UI 事实缺失时判为 unsupported；原始 `error` 与抛出的 probe 失败转为 error 状态；设置路由返回 `no-store` JSON。这里使用注入状态读取函数，不启动真实 MXC。
+- `client`：客户端 bundle 以包名注册 `window.__ModuleLoader__` 工厂，导出 `slots`/`locale` 注入并在插件详情页注册 `plugins.bundle.config`（以包名为 key）；初始加载状态可渲染，且导入与注册不要求 Host/Web 服务参与。
 - `wxc-exec`：x64/arm64 架构到随包 `wxc-exec.exe` 的路径映射与文件存在性；`ia32`、`arm`、`riscv64` 等没有随包构建的架构被拒绝，且默认解析不会回退到 x64；探测与启动在解析架构后才触发，未知架构不会启动进程；配置环境编码、host probe、stdio/captureStderr 参数拒绝与请求 probe 失败详情。
 - `wxc-config`：请求到 one-shot 1.0.0 配置的固定字段转换；每次调用生成新的 `containerId`；显式 timeout 值保留；拒绝不属于固定 ProcessContainer 子集的请求。
 - `wxc-failure`：stderr 最后非空行的增量跟踪与跨 chunk/空行处理；超长最终行不分类且不会复用先前信封；MXC 错误信封的严格解析；仅 CLI 错误退出码参与 dispatch failure 分类；控制模式 tap 与普通模式 relay 保持字节不变。
@@ -102,7 +104,7 @@ node runner.js --policy <base64url-json> -- <argv...>
 - `policy`：拒绝 `read-only` / `workspace-write` 之外的模式；`read-only` 的 ambient 只读根、忽略额外可写根、接受缺失或卷根 workspace 但不授予写；拒绝非绝对、UNC、解析到 UNC 的 workspace；`workspace-write` 映射 canonical workspace 与额外根；缺失/文件/相对/卷根/符号链接额外根由 DSH 或本插件拒绝。
 - `provider`：注册为 `ctx.sandbox` 且 `await ctx.sandbox.describe() === undefined`；映射为 runner argv 与执行事实（`enforcement: partial`、denial 签名、runner failure 规则），并用 DSH 的 `classifyRunnerFailure` / `matchesSignature` 校验 127 与非零分类；每次 `confine()` 读取宿主 `LOCALAPPDATA`（环境变化与缺失值场景）；启动前拒绝不可强制执行策略、卷根写授权、缺失或符号链接额外根（相对额外根由 `policy` 用例覆盖）、无效 argv 与已 abort 的调用；额外根在 `workspace-write` 授予、`read-only` 忽略；写入拒绝测试断言实际观察到 `EPERM`/`EACCES`；provider 包装的 argv 经 runner 真实执行，验证 `workspace-write` 写入成功与 `read-only` 写入被拒。
 - `provider-failure`：通过 `fake-wxc-hook.mjs` 重定向 `src/wxc-exec.js`，验证 host/UI 预检失败报告为 `SANDBOX_UNAVAILABLE`；失败不缓存、成功缓存，失败后可重试并缓存后续成功；完整 wrapper 命令行长度在 host 校验前拒绝。
-- `plugin`：验证入口具名导出 `apply(ctx)` 且没有默认导出；`apply(ctx)` 在 `sandbox` 服务空闲时立即挂载 `MxcSandboxProvider`；当旧 provider 仍在卸载、其绑定尚未从服务表移除（严格 `ctx.get('sandbox')` 已返回 `undefined`）时，插件保持激活并等待 `internal/service`，旧绑定释放后才注册 `ctx.sandbox`，插件 fiber 卸载后服务表恢复为空。
+- `plugin`：验证入口具名导出 `apply(ctx)` 且没有默认导出；`apply(ctx)` 在 `sandbox` 服务空闲时立即挂载 `MxcSandboxProvider`；当旧 provider 仍在卸载、其绑定尚未从服务表移除（严格 `ctx.get('sandbox')` 已返回 `undefined`）时，插件保持激活并等待 `internal/service`，旧绑定释放后才注册 `ctx.sandbox`，插件 fiber 卸载后服务表恢复为空；`connection` 服务存在时注册支持状态路由、卸载时撤销，不存在时跳过注册。
 - `prompt`：纯函数仅在 `sandbox:policy` 文本含 DSH 描述 Windows 额外可写根限制的固定句时删除该句并改名为 `sandbox:policy:mxc`，其他上下文和文本保持不变；通过真实 DSH `SystemPrompt` 服务验证装配结果、`refreshContext()` 保留改写结果，以及插件卸载后恢复上游原文；并确认 DSH `sandbox-policy` 包仍包含该固定句，防止文案漂移后改写静默失效。
 - `runner-failure-classification`：通过同一 fake hook 验证启动后的 `wait` 失败/非法结果归为生命周期错误而非启动失败；正常 `wait` 后 `dispose` 抛错仍保留工作负载退出码；fake `spawn` 拒绝、请求 probe 拒绝、probe UI 能力失败仍归入启动失败；空必填环境在 probe 前拒绝；PTC 最小环境在 provider 提供 Host hint 时可启动；模拟信号在 spawn 期间杀掉 fake 工作负载、kill 失败被吞掉且仍转发退出码；工作负载退出 127 不添加启动失败前缀；退出码 `1`/`0xFFFFFFFF` 的完整信封归一化为启动失败，而非信封/错误退出码/零退出不误分类；控制模式 fake dispatch failure 也归一化；控制模式 fake spawn 拒绝时关闭继承的控制 socket。
 
@@ -179,6 +181,6 @@ node runner.js --policy <base64url-json> -- <argv...>
 - [README](../README.md)：项目概览与入口
 - [ARCHITECTURE.md](ARCHITECTURE.md)：架构、控制通道、生命周期与失败分类
 - [MXC-INTEGRATION.md](MXC-INTEGRATION.md)：MXC 执行器、T1 校验、行为约束与 one-shot 配置
-- [DECISIONS.md](DECISIONS.md)：D1–D10 决策与已知差异
+- [DECISIONS.md](DECISIONS.md)：D1–D12 决策与已知差异
 - [LIMITATIONS.md](LIMITATIONS.md)：安全/语义限制与验证缺口
 - [DEVELOPMENT.md](DEVELOPMENT.md)：开发命令、打包与升级重验流程
