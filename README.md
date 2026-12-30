@@ -24,7 +24,7 @@ npm 包名：`@chuikingshek/dsh-sandbox-mxc`
 dsh plugin --profile <profile> add @chuikingshek/dsh-sandbox-mxc
 ```
 
-需要固定版本时，在包名后追加 `@<version>`（例如 `@0.2.1`）。
+需要固定版本时，在包名后追加 `@<version>`（例如 `@0.3.0`）。
 
 ## 功能
 
