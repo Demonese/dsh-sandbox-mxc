@@ -76,7 +76,7 @@ node runner.js --policy <base64url-json> -- <argv...>
 `test/manifest.test.mjs` 检查：
 
 - manifest 声明（`license` 为 MIT 且与 `package-lock.json` 一致，未设置 `private`，`publishConfig.access` 为 `public`，`repository`/`homepage`/`bugs` 指向仓库）、bundle 平台、`engines`、peer/devDependencies 范围、导出与打包清单；`package.json` 的 `files` 精确等于发布白名单，仓库专用的 `scripts/`、`.github/` 等目录不会进入 npm 包；
-- 没有运行时 npm 依赖；`@microsoft/mxc-sdk` 只在 `devDependencies` 中精确锁定为 `1.3.0`，且 `package-lock.json` 与 manifest 一致；
+- 运行时依赖只有配置 schema 工具 `@deepseek-ai/schemastery`（`~3.20.1`）；`@microsoft/mxc-sdk` 只在 `devDependencies` 中精确锁定为 `1.3.0`，且 `package-lock.json` 与 manifest 一致；
 - `cordis.patch.yml` 禁用内置 `sandbox` 行并插入 `sandbox-mxc`；
 - 运行时、元数据、必需文档（`README.md` 与 `docs/` 下各专题文档）、`bin/wxc-exec.LICENSE.md` 与 `LICENSE` 存在，`docs/`、`bin`、`README.md`、`LICENSE` 列入打包清单；README 与 docs 的本地 Markdown 链接可解析；
 - 随包 x64 与 arm64 的 `wxc-exec.exe` 均存在，SHA-256 分别匹配固定的 x64/arm64 哈希；在已安装开发依赖时还与 `@microsoft/mxc-sdk@1.3.0` 对应架构二进制比对；
@@ -94,17 +94,18 @@ node runner.js --policy <base64url-json> -- <argv...>
 - `wxc-config`：请求到 one-shot 1.0.0 配置的固定字段转换；每次调用生成新的 `containerId`；显式 timeout 值保留；拒绝不属于固定 ProcessContainer 子集的请求。
 - `wxc-failure`：stderr 最后非空行的增量跟踪与跨 chunk/空行处理；超长最终行不分类且不会复用先前信封；MXC 错误信封的严格解析；仅 CLI 错误退出码参与 dispatch failure 分类；控制模式 tap 与普通模式 relay 保持字节不变。
 - `local-app-data`：Host `LOCALAPPDATA` 大小写不敏感读取、缺失/无效值忽略、用户目录兜底、`TEMP`/`TMP` 明确不作为 LocalAppData 来源；非目录值由实现中的 `statSync(...).isDirectory()` 检查忽略，现有测试未单独覆盖“路径存在但是文件”的输入。
-- `runner-policy` / `runner-cli`：payload v1 schema 与 base64url 编解码、模式不变量、卷根写授权与 UNC 拒绝、JSON/编码大小上限、未知字段忽略与重复项规范化（workspace 比较大小写不敏感）、可选 `hostLocalAppData` 校验；runner 参数严格解析、空调用方 token 保留、稀疏 argv 拒绝，以及包含 `--policy`/`--` 等 token 的调用方 argv 原样保留。
-- `runner-request`：固定 containment/UI/网络、读写根映射、cwd 补齐（仅未被任何读写根覆盖时）、环境必需名称/空值/特殊字符、Host hint 与用户已知目录兜底且调用方优先、`TEMP`/`TMP` 不参与推导、UNC/设备 cwd、写根物理一致性校验、解析到 UNC 的目录符号链接 cwd 拒绝、控制 marker 下的 bridge 包装。
+- `session-temp`：`sessionTempRoot` 空缺/空白禁用，绝对本地路径校验与 UNC/卷根拒绝；会话 key 的确定性、哈希长度与非法 session id 拒绝；按会话创建稳定的 `<root>\<hash>\tmp`、保留文件和会话间隔离；预创建 junction 重定向时拒绝；非目录 root 与 workspace 双向重叠拒绝；`withSessionTempEnvironment` 复制环境、大小写不敏感替换 `TEMP`/`TMP`/`TMPDIR` 并保留其他变量；`setEnvironmentVariable` 的 Windows 名称去重。
+- `runner-policy` / `runner-cli`：payload v1 schema 与 base64url 编解码、模式不变量、卷根写授权与 UNC 拒绝、JSON/编码大小上限、未知字段忽略与重复项规范化（workspace 比较大小写不敏感）、可选 `hostLocalAppData` 与 `sessionTempDir` 校验；runner 参数严格解析、空调用方 token 保留、稀疏 argv 拒绝，以及包含 `--policy`/`--` 等 token 的调用方 argv 原样保留。
+- `runner-request`：固定 containment/UI/网络、读写根映射、cwd 补齐（仅未被任何读写根覆盖时）、环境必需名称/空值/特殊字符、Host hint 与用户已知目录兜底且调用方优先、`TEMP`/`TMP` 不参与推导、UNC/设备 cwd、写根物理一致性校验、解析到 UNC 的目录符号链接 cwd 拒绝、控制 marker 下的 bridge 包装；配置 `sessionTempDir` 时把目录加入 `filesystem.readwritePaths`（含 `read-only`）、设置 `DSH_MXC_SESSION_TEMP`、普通模式包装为 `exec-bridge.js`、控制模式仍用 `control-bridge.js`，以及缺失/重解析点/与 workspace 重叠的拒绝。
 - `subprocess-control` / `control-frames`：marker 检测、bridge 脚本解析、默认 Node/bridge argv 与非法输入拒绝；`MXC1` 魔数/类型/大端长度编码，跨 chunk 拆分与单 chunk 多帧，空 payload 与零长度帧，截断/非法帧 raw fallback，不支持类型与超长编码拒绝。
 - `control-proxy`：原始 stdout、帧化 stderr/控制与 DSH 输入转发后关闭控制 socket，缺少 bridge stdio 管道拒绝，wait 失败后释放控制 socket，双向背压与 drain，退出时强制 resume 防死锁，writer 错误停止工作负载，意外 pipe 失败，输出写入器抛错不逃逸。
 
 ### 2.3 Provider、策略与假执行器
 
 - `policy`：拒绝 `read-only` / `workspace-write` 之外的模式；`read-only` 的 ambient 只读根、忽略额外可写根、接受缺失或卷根 workspace 但不授予写；拒绝非绝对、UNC、解析到 UNC 的 workspace；`workspace-write` 映射 canonical workspace 与额外根；缺失/文件/相对/卷根/符号链接额外根由 DSH 或本插件拒绝。
-- `provider`：注册为 `ctx.sandbox` 且 `await ctx.sandbox.describe() === undefined`；映射为 runner argv 与执行事实（`enforcement: partial`、denial 签名、runner failure 规则），并用 DSH 的 `classifyRunnerFailure` / `matchesSignature` 校验 127 与非零分类；每次 `confine()` 读取宿主 `LOCALAPPDATA`（环境变化与缺失值场景）；启动前拒绝不可强制执行策略、卷根写授权、缺失或符号链接额外根（相对额外根由 `policy` 用例覆盖）、无效 argv 与已 abort 的调用；额外根在 `workspace-write` 授予、`read-only` 忽略；写入拒绝测试断言实际观察到 `EPERM`/`EACCES`；provider 包装的 argv 经 runner 真实执行，验证 `workspace-write` 写入成功与 `read-only` 写入被拒。
+- `provider`：注册为 `ctx.sandbox` 且 `await ctx.sandbox.describe() === undefined`；映射为 runner argv 与执行事实（`enforcement: partial`、denial 签名、runner failure 规则），并用 DSH 的 `classifyRunnerFailure` / `matchesSignature` 校验 127 与非零分类；每次 `confine()` 读取宿主 `LOCALAPPDATA`（环境变化与缺失值场景）；配置 `sessionTempRoot` 时验证会话目录按 `sessionId` 稳定生成、不同会话不同、无 `sessionId` 不附加、DSH `readwritePaths` 在 `read-only` 下仍为空，并与 workspace 重叠时以 `SandboxPreparationError`（`SANDBOX_INVALID_TEMP_ROOT`）拒绝；启动前拒绝不可强制执行策略、卷根写授权、缺失或符号链接额外根（相对额外根由 `policy` 用例覆盖）、无效 argv 与已 abort 的调用；额外根在 `workspace-write` 授予、`read-only` 忽略；写入拒绝测试断言实际观察到 `EPERM`/`EACCES`；provider 包装的 argv 经 runner 真实执行，验证 `workspace-write` 写入成功与 `read-only` 写入被拒。
 - `provider-failure`：通过 `fake-wxc-hook.mjs` 重定向 `src/wxc-exec.js`，验证 host/UI 预检失败报告为 `SANDBOX_UNAVAILABLE`；失败不缓存、成功缓存，失败后可重试并缓存后续成功；完整 wrapper 命令行长度在 host 校验前拒绝。
-- `plugin`：验证入口具名导出 `apply(ctx)` 且没有默认导出；`apply(ctx)` 在 `sandbox` 服务空闲时立即挂载 `MxcSandboxProvider`；当旧 provider 仍在卸载、其绑定尚未从服务表移除（严格 `ctx.get('sandbox')` 已返回 `undefined`）时，插件保持激活并等待 `internal/service`，旧绑定释放后才注册 `ctx.sandbox`，插件 fiber 卸载后服务表恢复为空；`connection` 服务存在时注册支持状态路由、卸载时撤销，不存在时跳过注册。
+- `plugin`：验证入口具名导出 `apply(ctx)` 且没有默认导出；导出 `Config` 并填充 `sessionTempRoot` 默认空字符串、拒绝非字符串值；在插件加载阶段拒绝相对路径 `sessionTempRoot`；`apply(ctx)` 在 `sandbox` 服务空闲时立即挂载 `MxcSandboxProvider`；当旧 provider 仍在卸载、其绑定尚未从服务表移除（严格 `ctx.get('sandbox')` 已返回 `undefined`）时，插件保持激活并等待 `internal/service`，旧绑定释放后才注册 `ctx.sandbox`，插件 fiber 卸载后服务表恢复为空；`connection` 服务存在时注册支持状态路由、卸载时撤销，不存在时跳过注册。
 - `prompt`：纯函数仅在 `sandbox:policy` 文本含 DSH 描述 Windows 额外可写根限制的固定句时删除该句并改名为 `sandbox:policy:mxc`，其他上下文和文本保持不变；通过真实 DSH `SystemPrompt` 服务验证装配结果、`refreshContext()` 保留改写结果，以及插件卸载后恢复上游原文；并确认 DSH `sandbox-policy` 包仍包含该固定句，防止文案漂移后改写静默失效。
 - `runner-failure-classification`：通过同一 fake hook 验证启动后的 `wait` 失败/非法结果归为生命周期错误而非启动失败；正常 `wait` 后 `dispose` 抛错仍保留工作负载退出码；fake `spawn` 拒绝、请求 probe 拒绝、probe UI 能力失败仍归入启动失败；空必填环境在 probe 前拒绝；PTC 最小环境在 provider 提供 Host hint 时可启动；模拟信号在 spawn 期间杀掉 fake 工作负载、kill 失败被吞掉且仍转发退出码；工作负载退出 127 不添加启动失败前缀；退出码 `1`/`0xFFFFFFFF` 的完整信封归一化为启动失败，而非信封/错误退出码/零退出不误分类；控制模式 fake dispatch failure 也归一化；控制模式 fake spawn 拒绝时关闭继承的控制 socket。
 
@@ -112,8 +113,8 @@ node runner.js --policy <base64url-json> -- <argv...>
 
 以下文件同时包含只依赖 Windows 的启动前用例（如启动前拒绝与缺少 fd 7 时的 fail-closed）和需要真实 MXC 的用例；需要 MXC 的用例按第 1.2 节跳过。
 
-- `runner.test.mjs`：启动前失败（空 CLI、非法 payload、read-only 携带写根、卷根写授权、UNC workspace、空 `LOCALAPPDATA`）输出单行 `mxc-runner: ...` + 127 且工作负载不启动；缺失工作负载可执行文件被 wxc-exec 报为 dispatch failure（127，含 `backend_error` 与 `CreateProcessW` 诊断）；退出码 7/127 透传且工作负载退出 127 不带启动失败签名；`0xC0000142`、`-1`、`0x100000007` 与直接 Node 子进程的父进程观察值一致；`read-only` 允许 ambient 读与容器 temp 写并拒绝 workspace/外部写；`workspace-write` 允许 workspace/额外根写并拒绝外部写；特殊 workspace/cwd（空格、Unicode、shell 元字符、workspace 外 cwd）、精确 argv（引号、空串、尾随反斜杠、换行、Unicode 与确定性伪随机 fuzz）；环境字符串精确转发与容器 temp/profile 重写；PTC 最小环境 + Host `LOCALAPPDATA` hint；loopback 网络；三并发不同 profile 与写入隔离；正常退出与直接终止 runner 后清理；`cmd.exe` 与 PowerShell（含引号多语句）运行。
-- `runner-control.test.mjs`：DSH 形状 overlapped fd 7 下，target 先发控制帧、双向 ping/pong、96 KiB 双向大控制消息（sha256 校验）、128 KiB stdout 与 96 KiB stderr 无损转发、退出码 7/0 透传、PTC 最小环境 + Host hint、target 启动失败归类为工作负载失败（`mxc-control-bridge:`，不带 `mxc-runner:`）、缺少 fd 7 时在 MXC 启动前 fail closed、直接终止 runner 后 target 心跳停止且容器 temp/profile 清理。
+- `runner.test.mjs`：启动前失败（空 CLI、非法 payload、read-only 携带写根、卷根写授权、UNC workspace、空 `LOCALAPPDATA`）输出单行 `mxc-runner: ...` + 127 且工作负载不启动；缺失工作负载可执行文件被 wxc-exec 报为 dispatch failure（127，含 `backend_error` 与 `CreateProcessW` 诊断）；退出码 7/127 透传且工作负载退出 127 不带启动失败签名；`0xC0000142`、`-1`、`0x100000007` 与直接 Node 子进程的父进程观察值一致；`read-only` 允许 ambient 读与容器 temp 写并拒绝 workspace/外部写；`workspace-write` 允许 workspace/额外根写并拒绝外部写；特殊 workspace/cwd（空格、Unicode、shell 元字符、workspace 外 cwd）、精确 argv（引号、空串、尾随反斜杠、换行、Unicode 与确定性伪随机 fuzz）；环境字符串精确转发与容器 temp/profile 重写；PTC 最小环境 + Host `LOCALAPPDATA` hint；配置 `sessionTempDir` 的普通模式包装器把 `TEMP`/`TMP`/`TMPDIR` 指向持久目录，写入与后代文件在退出后及第二次调用后保留，`LOCALAPPDATA` 仍为容器 profile；包装器透传 stdin、普通/原生退出码，并在缺失 target 时给出 `mxc-runner: exec bridge:` + 127；loopback 网络；三并发不同 profile 与写入隔离；正常退出与直接终止 runner 后清理；`cmd.exe` 与 PowerShell（含引号多语句）运行。
+- `runner-control.test.mjs`：DSH 形状 overlapped fd 7 下，target 先发控制帧、双向 ping/pong、96 KiB 双向大控制消息（sha256 校验）、128 KiB stdout 与 96 KiB stderr 无损转发、退出码 7/0 透传、PTC 最小环境 + Host hint、配置 `sessionTempDir` 的控制模式 target 环境与数据保留、target 启动失败归类为工作负载失败（`mxc-control-bridge:`，不带 `mxc-runner:`）、缺少 fd 7 时在 MXC 启动前 fail closed、直接终止 runner 后 target 心跳停止且容器 temp/profile 清理。
 
 ### 2.5 真实 DSH PTC worker（中间层）
 
@@ -163,6 +164,19 @@ node runner.js --policy <base64url-json> -- <argv...>
 | `0.4.0-rc.1` | 159 pass / 0 fail / 0 skip | 约 29 秒 |
 | `0.4.0-rc.2` | 159 pass / 0 fail / 0 skip | 约 30 秒 |
 
+### 3.4 会话级持久临时目录验证（2026-12-31）
+
+在 MXC 沙箱外运行完整测试。共同环境：MXC 执行器来自 `@microsoft/mxc-sdk@1.3.0` 的随包 x64 二进制；Windows 11 企业版 build `26300`（x64）；Node `v26.15.1`；npm `12.2.3`。使用 `DSH_INSTALL_DIR` 指向独立安装在 `.cache/dsh-versions/` 的宿主版本时，两组均为 **189 pass / 0 fail / 0 skip**：
+
+| DSH 安装 | 结果 | 耗时 |
+| --- | --- | --- |
+| `0.3.0-rc.1` | 189 pass / 0 fail / 0 skip | 约 23 秒 |
+| `0.4.0-rc.2` | 189 pass / 0 fail / 0 skip | 约 20 秒 |
+
+不设置独立 DSH 安装、由仓库开发依赖回退到 `@deepseek-ai/dsh-sandbox@0.3.0-rc.4` 时，结果为 **185 pass / 0 fail / 4 skip**、约 19 秒；4 项 skip 来自原有的安装内 DSH system-prompt/PTC worker 用例，不是新增功能排除项。
+
+新增的会话级 temp 用例全部执行并通过：`session-temp`（6 项，含 junction 重定向拒绝）、`provider`（3 项，含配置驱动的真实容器端到端）、`runner.test.mjs`（3 项，普通模式保留/退出码与启动失败/stdin）与 `runner-control.test.mjs`（1 项，控制模式保留）；同时复核了包装器下的 `0xC0000142`、`-1`、`0x100000007` 原生风格退出码与直接 Node 子进程一致。以上为单次本地 x64 运行，覆盖 DSH 声明范围的两个端点版本；中间版本仍以 `workflow_dispatch` 的手动多版本工作流验证为准。
+
 ## 4. 手动核对与未自动化
 
 以下项目目前不在 `npm test` 中，缺口细节见 [LIMITATIONS.md](LIMITATIONS.md) 第 3 节；其中标为手工核对的观察不属于 2026-12-28 的自动化测试快照。
@@ -181,6 +195,6 @@ node runner.js --policy <base64url-json> -- <argv...>
 - [README](../README.md)：项目概览与入口
 - [ARCHITECTURE.md](ARCHITECTURE.md)：架构、控制通道、生命周期与失败分类
 - [MXC-INTEGRATION.md](MXC-INTEGRATION.md)：MXC 执行器、T1 校验、行为约束与 one-shot 配置
-- [DECISIONS.md](DECISIONS.md)：D1–D12 决策与已知差异
+- [DECISIONS.md](DECISIONS.md)：D1–D13 决策与已知差异
 - [LIMITATIONS.md](LIMITATIONS.md)：安全/语义限制与验证缺口
 - [DEVELOPMENT.md](DEVELOPMENT.md)：开发命令、打包与升级重验流程

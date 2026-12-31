@@ -90,7 +90,26 @@ dsh --profile headless --permission-mode workspace-write --approval-policy never
 
 - `workspace-write` 下 workspace 与 `additionalWritableRoots` 都进入进程层可写范围；`read-only` 忽略额外可写根。
 - 额外可写根只接受物理绝对目录；8.3 短路径、符号链接和 UNC 路径会被拒绝。
+- 默认每次调用使用新的 MXC 容器 temp；如需按会话保留临时目录，见下一节。
 - `headless` 使用真实模型时需要 `DEEPSEEK_API_KEY`（启动环境、`<cwd>/.env` 或 `$DSH_HOME/.env`）；Web GUI 中保存的凭据不用于 headless。离线 mock 的当前覆盖状态见 [测试与验证](TESTING.md)。
+
+### 按会话持久化临时目录（可选）
+
+在 profile 的 `cordis.patch.yml`（默认 `$DSH_HOME\profiles\<profile>\cordis.patch.yml`，`DSH_HOME` 未设置时为 `~\.dsh`）中，为 `sandbox-mxc` 行增加 `sessionTempRoot`：
+
+```yaml
+- id: sandbox-mxc
+  config:
+    sessionTempRoot: 'C:\Users\<name>\AppData\Local\dsh-sandbox-mxc\sessions'
+```
+
+- 该字段为空或省略时关闭功能，继续使用 MXC 每轮容器 temp；非空时必须是本地绝对目录，且不能是卷根或 UNC 路径。目录不存在时会在首次使用时创建。
+- 每个 DSH 会话使用 `<sessionTempRoot>\<会话 ID 的 SHA-256 前 32 位十六进制>\tmp`。同一会话跨调用、跨 DSH 重启保持路径和数据；不同会话相互隔离。
+- 配置后，`read-only` 与 `workspace-write` 都会把该会话目录作为宿主可写根授予容器；即使 `read-only`，该目录中的写入也会保留。目录必须位于会话工作区之外，否则该次调用会以 `SANDBOX_INVALID_TEMP_ROOT` 失败，工作负载不会启动。
+- 工作负载及其后代进程的 `TEMP`/`TMP`/`TMPDIR` 指向该目录；`LOCALAPPDATA`、用户 profile 与其他 PSEC 重写变量仍使用每轮容器 profile。
+- 没有 `sessionId` 的无会话调用不会使用该目录，仍使用 MXC 临时 temp。
+- 插件不会自动删除这些目录，也不会随 DSH 会话删除而清理；需要自行清理 `sessionTempRoot` 下的数据。首次配置或修改配置后，插件会按 DSH 的配置重载流程生效。
+- 若配置目录被预先创建为指向其他位置的 junction/符号链接，插件会拒绝重定向的会话目录（`SANDBOX_PREPARATION_FAILED`）。
 
 ## 升级与回滚
 

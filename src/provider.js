@@ -19,7 +19,7 @@
  * identity, so this provider must not claim one of the built-in runners.
  */
 import { fileURLToPath } from 'node:url'
-import { SandboxProvider, SandboxUnavailableError } from '@deepseek-ai/dsh-sandbox'
+import { SandboxPreparationError, SandboxProvider, SandboxUnavailableError } from '@deepseek-ai/dsh-sandbox'
 import { DENIAL_SIGNATURES, ENFORCEMENT, RUNNER_FAILURE_RULES } from './contract.js'
 import { errorDetail } from './errors.js'
 import { withHostLocalAppData } from './local-app-data.js'
@@ -28,6 +28,11 @@ import { POLICY_FLAG, encodeRunnerPolicy } from './runner-policy.js'
 import { preflightBaseContainerHost } from './base-container.js'
 import { toWindowsCommandLine } from './win32-command.js'
 import { alignSandboxPolicyPrompt } from './prompt.js'
+import {
+  assertSessionTempOutsideWorkspace,
+  ensureSessionTempDirectory,
+  resolveSessionTempRoot,
+} from './session-temp.js'
 
 const runnerPath = fileURLToPath(new URL('../runner.js', import.meta.url))
 
@@ -47,9 +52,11 @@ export class MxcSandboxProvider extends SandboxProvider {
   /**
    * Register the provider and its model-prompt alignment listener.
    * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
+   * @param {{ sessionTempRoot?: string }} [config] - plugin configuration.
    */
-  constructor(ctx) {
+  constructor(ctx, config = {}) {
     super(ctx)
+    this.sessionTempRoot = resolveSessionTempRoot(config?.sessionTempRoot)
     ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
       return alignSandboxPolicyPrompt(await next())
     }, { prepend: true })
@@ -87,6 +94,28 @@ export class MxcSandboxProvider extends SandboxProvider {
     // values that must survive into the runner (PTC code run workers drop
     // LOCALAPPDATA from their startup environment).
     const payload = withHostLocalAppData(buildRunnerPolicy(policy))
+    if (this.sessionTempRoot !== undefined && typeof policy.sessionId === 'string' && policy.sessionId.length > 0) {
+      let sessionTempDir
+      try {
+        sessionTempDir = ensureSessionTempDirectory(this.sessionTempRoot, policy.sessionId)
+      } catch (error) {
+        throw new SandboxPreparationError(
+          `sandbox-mxc: could not prepare the per-session temp directory under ${JSON.stringify(this.sessionTempRoot)}: ${errorDetail(error)}`,
+          'SANDBOX_PREPARATION_FAILED',
+          { cause: error },
+        )
+      }
+      try {
+        assertSessionTempOutsideWorkspace(sessionTempDir, payload.workspaceRoot)
+      } catch (error) {
+        throw new SandboxPreparationError(
+          `sandbox-mxc: the per-session temp directory ${JSON.stringify(sessionTempDir)} must be outside the session workspace ${JSON.stringify(payload.workspaceRoot)}: ${errorDetail(error)}`,
+          'SANDBOX_INVALID_TEMP_ROOT',
+          { cause: error },
+        )
+      }
+      payload.sessionTempDir = sessionTempDir
+    }
     const encodedPolicy = encodeRunnerPolicy(payload)
     // DSH spawns the wrapper line, not the caller argv alone. Verify the
     // complete line after adding node, runner.js, and the encoded policy; the

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { EXEC_BRIDGE_PATH } from '../src/exec-launcher.js'
 import { POLICY_VERSION } from '../src/runner-policy.js'
 import {
   FIXED_NETWORK_POLICY,
@@ -11,6 +12,7 @@ import {
   buildWorkloadRequest,
 } from '../src/runner-request.js'
 import { SUBPROCESS_CONTROL_BRIDGE_PATH } from '../src/subprocess-control.js'
+import { SESSION_TEMP_ENV } from '../src/session-temp.js'
 import { toWindowsCommandLine } from '../src/win32-command.js'
 
 const env = () => ({
@@ -148,6 +150,111 @@ test('wraps the caller in the control bridge when DSH requests a subprocess cont
     environment,
     controlBridge: true,
   }), /argv/u)
+})
+
+test('grants a configured session temp directory and wraps normal-mode workloads', {
+  skip: process.platform !== 'win32' && 'Windows filesystem semantics required',
+}, t => {
+  const root = tempTree(t, 'dsh-mxc-request-session-temp-')
+  const workspace = join(root, 'workspace')
+  const sessionTemp = join(root, 'session-temp')
+  mkdirSync(workspace)
+  mkdirSync(sessionTemp)
+  const argv = [process.execPath, '-e', 'process.exit(0)', 'arg with spaces']
+
+  const readOnlyRequest = buildWorkloadRequest({
+    policy: {
+      ...readOnlyPolicy(workspace, [workspace]),
+      sessionTempDir: sessionTemp,
+    },
+    argv,
+    cwd: workspace,
+    environment: env(),
+  })
+  assert.equal(
+    readOnlyRequest.command,
+    toWindowsCommandLine([process.execPath, EXEC_BRIDGE_PATH, '--', ...argv]),
+  )
+  assert.equal(readOnlyRequest.environment[SESSION_TEMP_ENV], sessionTemp)
+  assert.deepEqual(readOnlyRequest.filesystem, {
+    readwritePaths: [sessionTemp],
+    readonlyPaths: [workspace],
+  })
+
+  const workspaceRequest = buildWorkloadRequest({
+    policy: {
+      ...workspaceWritePolicy(workspace, [workspace], ['C:\\', 'D:\\']),
+      sessionTempDir: sessionTemp,
+    },
+    argv,
+    cwd: workspace,
+    environment: env(),
+  })
+  assert.equal(
+    workspaceRequest.command,
+    toWindowsCommandLine([process.execPath, EXEC_BRIDGE_PATH, '--', ...argv]),
+  )
+  assert.deepEqual(workspaceRequest.filesystem, {
+    readwritePaths: [workspace, sessionTemp],
+    readonlyPaths: ['C:\\', 'D:\\'],
+  })
+
+  const controlRequest = buildWorkloadRequest({
+    policy: {
+      ...readOnlyPolicy(workspace, [workspace]),
+      sessionTempDir: sessionTemp,
+    },
+    argv,
+    cwd: workspace,
+    environment: { ...env(), DSH_SUBPROCESS_CONTROL: 'pipe' },
+    controlBridge: true,
+  })
+  assert.equal(
+    controlRequest.command,
+    toWindowsCommandLine([process.execPath, SUBPROCESS_CONTROL_BRIDGE_PATH, '--', ...argv]),
+  )
+  assert.equal(controlRequest.environment[SESSION_TEMP_ENV], sessionTemp)
+})
+
+test('rejects session temp directories that are redirected, missing, or overlap the workspace', {
+  skip: process.platform !== 'win32' && 'Windows filesystem semantics required',
+}, t => {
+  const root = tempTree(t, 'dsh-mxc-request-session-temp-invalid-')
+  const workspace = join(root, 'workspace')
+  const inside = join(workspace, 'inside')
+  mkdirSync(workspace)
+  mkdirSync(inside)
+
+  const requestWithTemp = (temp, workspaceRoot = workspace) => buildWorkloadRequest({
+    policy: {
+      ...workspaceWritePolicy(workspaceRoot, [workspaceRoot]),
+      sessionTempDir: temp,
+    },
+    argv: ['cmd.exe', '/c', 'exit', '0'],
+    cwd: workspaceRoot,
+    environment: env(),
+  })
+
+  assert.throws(() => requestWithTemp(join(root, 'missing-temp')), /cannot resolve directory/u)
+  assert.throws(() => requestWithTemp(inside), /must not overlap/u)
+
+  const parentTemp = join(root, 'parent-temp')
+  const childWorkspace = join(parentTemp, 'workspace')
+  mkdirSync(childWorkspace, { recursive: true })
+  assert.throws(() => requestWithTemp(parentTemp, childWorkspace), /must not overlap/u)
+
+  const decoy = join(root, 'junction-target')
+  const linkedTemp = join(root, 'linked-temp')
+  mkdirSync(decoy)
+  try {
+    symlinkSync(decoy, linkedTemp, 'junction')
+  } catch {
+    // Junctions can be unavailable in restricted environments; the other
+    // revalidation cases above still cover this function's fail-closed path.
+  }
+  if (existsSync(linkedTemp)) {
+    assert.throws(() => requestWithTemp(linkedTemp), /physical directory/u)
+  }
 })
 
 test('workspace-write honors additional roots and does not add cwd read grants under write roots', {

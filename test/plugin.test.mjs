@@ -15,6 +15,28 @@ test('exports the named apply(ctx) plugin entry without a default export', async
   assert.equal(entry.default, undefined)
 })
 
+test('exports a validated sessionTempRoot config schema with the feature disabled by default', async () => {
+  const { Config } = await import('../index.js')
+  assert.deepEqual(Config({}), { sessionTempRoot: '' })
+  assert.deepEqual(
+    Config({ sessionTempRoot: 'C:\\Users\\tester\\AppData\\Local\\dsh-sandbox-mxc\\sessions' }),
+    { sessionTempRoot: 'C:\\Users\\tester\\AppData\\Local\\dsh-sandbox-mxc\\sessions' },
+  )
+  assert.throws(() => Config({ sessionTempRoot: 7 }), /sessionTempRoot/u)
+})
+
+test('rejects a non-absolute sessionTempRoot while loading the plugin', { skip: dshSkip }, async () => {
+  const { Context } = await import('@deepseek-ai/cordis')
+  const entry = await import('../index.js')
+  const ctx = new Context()
+  const fiber = ctx.plugin(entry, { sessionTempRoot: 'relative' })
+  await assert.rejects(async () => {
+    await fiber
+  }, /sessionTempRoot must be an absolute local Windows directory path/u)
+  assert.equal(ctx.get('sandbox', false), undefined)
+  await fiber.dispose()
+})
+
 test('registers the support-status route only with an optional connection service', { skip: dshSkip }, async () => {
   const { Context, Service } = await import('@deepseek-ai/cordis')
   const entry = await import('../index.js')

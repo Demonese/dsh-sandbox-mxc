@@ -26,6 +26,7 @@ import {
   SUBPROCESS_CONTROL_ENV,
   SUBPROCESS_CONTROL_MARKER,
 } from './subprocess-control.js'
+import { SESSION_TEMP_ENV, withSessionTempEnvironment } from './session-temp.js'
 
 const TARGET_STDIO = [
   'ignore',
@@ -145,9 +146,19 @@ function run() {
     return
   }
   const targetArgv = args.slice(1)
-  const environment = {
+  let environment = {
     ...process.env,
     [SUBPROCESS_CONTROL_ENV]: SUBPROCESS_CONTROL_MARKER,
+  }
+  const tempDir = process.env[SESSION_TEMP_ENV]
+  if (tempDir !== undefined) {
+    try {
+      environment = withSessionTempEnvironment(environment, tempDir)
+    } catch (error) {
+      writeDiagnostic(`invalid session temp: ${error instanceof Error ? error.message : String(error)}`)
+      finish(1)
+      return
+    }
   }
 
   try {

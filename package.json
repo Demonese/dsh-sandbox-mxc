@@ -68,5 +68,8 @@
     "client": {
       "platform": "web"
     }
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "~3.20.1"
   }
 }

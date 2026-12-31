@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import {
   enumerateExistingDriveRoots,
+  isWindowsPathCovered,
   isWindowsVolumeRoot,
   windowsPathKey,
 } from '../src/paths.js'
@@ -34,14 +35,14 @@ const wxcSkip = wxc.available ? false : wxc.reason
 
 const runnerPath = fileURLToPath(new URL('../runner.js', import.meta.url))
 
-async function withProvider(run) {
+async function withProvider(run, config) {
   const { Context } = await import('@deepseek-ai/cordis')
-  const { apply, MxcSandboxProvider } = await import('../index.js')
+  const entry = await import('../index.js')
   const ctx = new Context()
-  const fiber = ctx.plugin(apply)
+  const fiber = ctx.plugin(entry, config)
   await fiber
   try {
-    return await run(ctx, MxcSandboxProvider)
+    return await run(ctx, entry.MxcSandboxProvider)
   } finally {
     await fiber.dispose()
   }
@@ -184,6 +185,140 @@ test('reads the Host LOCALAPPDATA on every confine call', {
       else process.env.LOCALAPPDATA = previous
     }
   })
+})
+
+test('configures persistent per-session temp directories and keeps them out of DSH readwritePaths', {
+  skip: dshSkip || windowsSkip || wxcSkip,
+}, async t => {
+  const root = tempRoot(t)
+  const workspace = join(root, 'workspace')
+  const sessionTempRoot = join(root, 'session-temp')
+  mkdirSync(workspace)
+
+  await withProvider(async ctx => {
+    const caller = ['cmd.exe', '/c', 'exit', '0']
+    const first = await ctx.sandbox.confine(caller, {
+      mode: 'read-only',
+      workspaceRoot: workspace,
+      sessionId: 'session-one',
+    })
+    const firstPayload = decodeRunnerPolicy(first.argv[3])
+    assert.ok(firstPayload.sessionTempDir, 'configured session temp must be attached')
+    assert.equal(isWindowsPathCovered(sessionTempRoot, firstPayload.sessionTempDir), true)
+    assert.equal(existsSync(firstPayload.sessionTempDir), true)
+    assert.deepEqual(firstPayload.readwritePaths, [], 'DSH read-only policy itself must stay write-free')
+
+    const second = await ctx.sandbox.confine(caller, {
+      mode: 'read-only',
+      workspaceRoot: workspace,
+      sessionId: 'session-one',
+    })
+    assert.equal(decodeRunnerPolicy(second.argv[3]).sessionTempDir, firstPayload.sessionTempDir)
+
+    const other = await ctx.sandbox.confine(caller, {
+      mode: 'read-only',
+      workspaceRoot: workspace,
+      sessionId: 'session-two',
+    })
+    const otherTemp = decodeRunnerPolicy(other.argv[3]).sessionTempDir
+    assert.ok(otherTemp)
+    assert.notEqual(windowsPathKey(otherTemp), windowsPathKey(firstPayload.sessionTempDir))
+    assert.equal(existsSync(otherTemp), true)
+
+    const agentless = await ctx.sandbox.confine(caller, {
+      mode: 'read-only',
+      workspaceRoot: workspace,
+    })
+    assert.equal(decodeRunnerPolicy(agentless.argv[3]).sessionTempDir, undefined)
+
+    const workspaceWrite = await ctx.sandbox.confine(caller, {
+      mode: 'workspace-write',
+      workspaceRoot: workspace,
+      sessionId: 'session-one',
+    })
+    const writePayload = decodeRunnerPolicy(workspaceWrite.argv[3])
+    assert.equal(writePayload.sessionTempDir, firstPayload.sessionTempDir)
+    assert.deepEqual(
+      writePayload.readwritePaths.map(windowsPathKey),
+      [workspace].map(windowsPathKey),
+      'session temp is a separate provider attachment, not a DSH additionalWritableRoot',
+    )
+  }, { sessionTempRoot })
+})
+
+test('rejects a configured session temp root that overlaps the session workspace', {
+  skip: dshSkip || windowsSkip,
+}, async t => {
+  const root = tempRoot(t)
+  const workspace = join(root, 'workspace')
+  mkdirSync(workspace)
+  const { SandboxPreparationError } = await import('@deepseek-ai/dsh-sandbox')
+
+  await withProvider(async ctx => {
+    await assert.rejects(
+      ctx.sandbox.confine(['cmd.exe', '/c', 'exit', '0'], {
+        mode: 'read-only',
+        workspaceRoot: workspace,
+        sessionId: 'overlapping-session',
+      }),
+      error => {
+        assert.ok(error instanceof SandboxPreparationError, `expected SandboxPreparationError, got ${error?.name}: ${error?.message}`)
+        assert.equal(error.code, 'SANDBOX_INVALID_TEMP_ROOT')
+        assert.match(error.message, /must be outside the session workspace/u)
+        return true
+      },
+    )
+  }, { sessionTempRoot: join(workspace, 'session-temp') })
+})
+
+test('executes a configured session temp end to end and retains its file after exit', {
+  skip: dshSkip || windowsSkip || wxcSkip,
+}, async t => {
+  const root = tempRoot(t)
+  const workspace = join(root, 'workspace')
+  const sessionTempRoot = join(root, 'session-temp')
+  mkdirSync(workspace)
+  const script = `
+const fs = require('node:fs');
+const path = require('node:path');
+const file = path.join(process.env.TEMP, 'provider-session-temp.txt');
+fs.writeFileSync(file, 'provider-temp-data');
+console.log(JSON.stringify({
+  temp: process.env.TEMP,
+  tmp: process.env.TMP,
+  tmpdir: process.env.TMPDIR,
+  localAppData: process.env.LOCALAPPDATA,
+  file,
+}));
+`
+
+  await withProvider(async ctx => {
+    const confined = await ctx.sandbox.confine([process.execPath, '-e', script], {
+      mode: 'read-only',
+      workspaceRoot: workspace,
+      sessionId: 'provider-session-temp-e2e',
+    })
+    const payload = decodeRunnerPolicy(confined.argv[3])
+    assert.ok(payload.sessionTempDir)
+    const result = spawnSync(confined.argv[0], confined.argv.slice(1), {
+      cwd: workspace,
+      env: process.env,
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 30000,
+    })
+    assert.equal(result.error, undefined)
+    assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`)
+    assert.equal(result.stderr.includes('mxc-runner:'), false)
+    const out = JSON.parse(result.stdout.trim())
+    assert.equal(out.temp, payload.sessionTempDir)
+    assert.equal(out.tmp, payload.sessionTempDir)
+    assert.equal(out.tmpdir, payload.sessionTempDir)
+    assert.match(out.localAppData, /Packages\\sandbox\./iu)
+    assert.equal(out.file, join(payload.sessionTempDir, 'provider-session-temp.txt'))
+    assert.equal(readFileSync(out.file, 'utf8'), 'provider-temp-data')
+    assert.equal(existsSync(payload.sessionTempDir), true)
+  }, { sessionTempRoot })
 })
 
 test('rejects unenforceable policies, volume-root writes, and invalid argv before MXC', {

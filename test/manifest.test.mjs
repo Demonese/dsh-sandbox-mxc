@@ -91,9 +91,15 @@ test('keeps the MXC SDK as a development dependency only', () => {
   assert.equal(lock.packages['node_modules/@microsoft/mxc-sdk']?.dev, true)
 })
 
-test('has no runtime npm dependencies', () => {
-  assert.equal(pkg.dependencies, undefined, 'package.json must not declare runtime dependencies')
-  assert.equal(lock.packages[''].dependencies, undefined, 'the lockfile root must not declare runtime dependencies')
+test('declares only the DSH schema utility as a runtime dependency', () => {
+  assert.deepEqual(pkg.dependencies, {
+    '@deepseek-ai/schemastery': '~3.20.1',
+  })
+  assert.deepEqual(lock.packages[''].dependencies, {
+    '@deepseek-ai/schemastery': '~3.20.1',
+  })
+  assert.equal(lock.packages['node_modules/@deepseek-ai/schemastery']?.version, '3.20.1')
+  assert.notEqual(lock.packages['node_modules/@deepseek-ai/schemastery']?.dev, true)
 })
 
 test('the bundle patch disables the stock sandbox row and inserts the MXC provider', () => {
@@ -117,6 +123,9 @@ test('runtime, metadata, and documentation files are present and listed for pack
     'src/control-frames.js',
     'src/control-proxy.js',
     'src/control-bridge.js',
+    'src/exec-launcher.js',
+    'src/exec-bridge.js',
+    'src/session-temp.js',
     'src/local-app-data.js',
     'src/base-container.js',
     'src/wxc-config.js',

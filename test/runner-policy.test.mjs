@@ -61,6 +61,35 @@ test('rejects malformed provider Host LOCALAPPDATA hints', () => {
   }
 })
 
+test('carries the optional per-session temp directory through validation and encoding', () => {
+  for (const base of [readOnly(), workspaceWrite()]) {
+    const payload = {
+      ...base,
+      sessionTempDir: 'C:\\Users\\tester\\AppData\\Local\\dsh-sandbox-mxc\\sessions\\abc\\tmp',
+    }
+    assert.deepEqual(validateRunnerPolicy(payload), payload)
+    assert.deepEqual(decodeRunnerPolicy(encodeRunnerPolicy(payload)), payload)
+  }
+})
+
+test('rejects malformed per-session temp directories', () => {
+  for (const sessionTempDir of [
+    '',
+    '   ',
+    'relative',
+    'C:relative',
+    '\\\\server\\share\\tmp',
+    'C:\\',
+    null,
+    7,
+  ]) {
+    assert.throws(() => validateRunnerPolicy({
+      ...readOnly(),
+      sessionTempDir,
+    }), /sessionTempDir/u)
+  }
+})
+
 test('normalizes duplicates and ignores unknown fields', () => {
   assert.deepEqual(validateRunnerPolicy({
     ...readOnly(),

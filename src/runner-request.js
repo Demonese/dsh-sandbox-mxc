@@ -9,14 +9,21 @@
  */
 import {
   canonicalizeExistingDirectory,
+  isExistingWindowsDirectory,
   isUncWindowsPath,
   isWindowsPathCovered,
   isWindowsVolumeRoot,
   windowsPathKey,
 } from './paths.js'
+import { buildExecBridgeArgv } from './exec-launcher.js'
 import { deriveLocalAppData } from './local-app-data.js'
 import { validateRunnerPolicy } from './runner-policy.js'
 import { buildControlBridgeArgv } from './subprocess-control.js'
+import {
+  SESSION_TEMP_ENV,
+  assertSessionTempOutsideWorkspace,
+  setEnvironmentVariable,
+} from './session-temp.js'
 import { toWindowsCommandLine } from './win32-command.js'
 
 /**
@@ -57,11 +64,6 @@ export const FIXED_UI_POLICY = Object.freeze({ disable: false })
 export function buildWorkloadRequest({ policy, argv, cwd, environment, controlBridge = false }) {
   const normalized = validateRunnerPolicy(policy)
 
-  // When DSH requests a control channel, MXC launches the in-container bridge;
-  // the bridge receives the caller argv unchanged after `--` and spawns the
-  // real target with a fresh fd 7.
-  const command = toWindowsCommandLine(controlBridge ? buildControlBridgeArgv(argv) : argv)
-
   if (isUncWindowsPath(cwd)) {
     throw new Error('UNC and network working directories are not supported')
   }
@@ -84,12 +86,44 @@ export function buildWorkloadRequest({ policy, argv, cwd, environment, controlBr
     readwritePaths.push(path)
   }
 
+  let sessionTempDir
+  if (normalized.sessionTempDir !== undefined) {
+    const physical = canonicalizeExistingDirectory(normalized.sessionTempDir)
+    if (windowsPathKey(physical) !== windowsPathKey(normalized.sessionTempDir)) {
+      throw new Error(
+        `session temp directory must be the physical directory path; ${JSON.stringify(normalized.sessionTempDir)} resolves to ${JSON.stringify(physical)}`,
+      )
+    }
+    const workspaceForOverlap = isExistingWindowsDirectory(normalized.workspaceRoot)
+      ? canonicalizeExistingDirectory(normalized.workspaceRoot)
+      : normalized.workspaceRoot
+    assertSessionTempOutsideWorkspace(normalized.sessionTempDir, workspaceForOverlap)
+    sessionTempDir = normalized.sessionTempDir
+    if (!readwritePaths.some(path => windowsPathKey(path) === windowsPathKey(sessionTempDir))) {
+      readwritePaths.push(sessionTempDir)
+    }
+  }
+
+  // When DSH requests a control channel, MXC launches the in-container bridge;
+  // the bridge receives the caller argv unchanged after `--` and spawns the
+  // real target with a fresh fd 7. With a configured session temp but no
+  // control channel, the normal-mode wrapper points the target at the
+  // persistent directory before starting it.
+  let commandArgv
+  if (controlBridge) commandArgv = buildControlBridgeArgv(argv)
+  else if (sessionTempDir !== undefined) commandArgv = buildExecBridgeArgv(argv)
+  else commandArgv = argv
+  const command = toWindowsCommandLine(commandArgv)
+
   const readonlyPaths = [...normalized.readonlyPaths]
   if (![...readwritePaths, ...readonlyPaths].some(root => isWindowsPathCovered(root, physicalCwd))) {
     readonlyPaths.push(physicalCwd)
   }
 
   const childEnvironment = buildChildEnvironment(environment, normalized.hostLocalAppData)
+  if (sessionTempDir !== undefined) {
+    setEnvironmentVariable(childEnvironment, SESSION_TEMP_ENV, sessionTempDir)
+  }
 
   return {
     containment: { type: 'processcontainer' },

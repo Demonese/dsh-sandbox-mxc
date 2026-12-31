@@ -6,7 +6,7 @@
 
 平台、Node.js、DSH 与 Windows build 要求见 [安装与使用](INSTALLATION.md) 的“环境要求”；bundle 仅在 Windows（`win32`）生效，主机能力以运行时 host probe 为准。
 
-仓库的 `npm install` 会安装开发依赖，其中包括精确锁定的 `@microsoft/mxc-sdk@1.3.0`。它只用于提供和比对随包 `wxc-exec.exe` 二进制；插件运行时不加载该 SDK，运行时 npm 依赖为空。
+仓库的 `npm install` 会安装开发依赖，其中包括精确锁定的 `@microsoft/mxc-sdk@1.3.0`。它只用于提供和比对随包 `wxc-exec.exe` 二进制；插件运行时不加载该 SDK，运行时 npm 依赖只有配置 schema 工具 `@deepseek-ai/schemastery`。
 
 该 SDK 的开发依赖还会带入 `koffi` 与 `node-pty`，其安装脚本可能被包管理器阻止；确认依赖来源可信后可在安装时使用 `--ignore-scripts`。插件运行时与测试均不依赖这两个包的构建产物。
 
@@ -67,15 +67,16 @@ npm stage approve <stage-id>
 
 | 路径 | 职责 |
 | --- | --- |
-| `index.js` | 插件入口：具名导出 `apply(ctx)` 与 `MxcSandboxProvider` |
+| `index.js` | 插件入口：具名导出 `apply(ctx, config)`、`Config` 与 `MxcSandboxProvider` |
+| `src/plugin.js` | bundle 入口实现：导出 Schemastery `Config`（`sessionTempRoot`）、校验配置、等待旧 provider 释放后挂载 |
 | `client.js` | Web 插件详情页的浏览器 bundle：使用 `plugins.bundle.config`（以包名为 key）展示支持状态，读取 Host 过滤后的数据，使用基线 React 与 `ctx.locale` |
 | `runner.js` | MXC runner 入口：CLI → payload → request → one-shot 配置 → probe → 信号处理 → 直接启动 `wxc-exec`（普通/控制模式）→ wait 或 bridge proxy → dispatch failure 判定 → exitCode → 释放 |
-| `src/provider.js` | `confine()`：策略映射、argv/完整 wrapper 校验、同步 host T1 探测与成功缓存、返回 runner argv/执行事实 |
+| `src/provider.js` | `confine()`：策略映射、会话临时目录准备与 workspace 重叠检查、argv/完整 wrapper 校验、同步 host T1 探测与成功缓存、返回 runner argv/执行事实 |
 | `src/policy.js` | DSH `SandboxPolicy` → runner payload；ambient 盘符根、workspace/额外根、卷根与 UNC 拒绝 |
 | `src/prompt.js` | 模型上下文 `sandbox:policy` 文本处理：移除 DSH 描述 Windows 额外可写根限制的固定句，并在改写时改名为 `sandbox:policy:mxc`，使 `refreshContext` 保留改写结果 |
 | `src/runner-policy.js` | payload v1 schema、base64url 编解码、大小上限、模式不变量 |
 | `src/runner-cli.js` | 严格解析 `--policy <payload> -- <argv...>` |
-| `src/runner-request.js` | runner 侧 MXC 请求构建：cwd、写路径物理校验、环境、UI/网络、命令序列化、控制 bridge 包装 |
+| `src/runner-request.js` | runner 侧 MXC 请求构建：cwd、写路径/会话 temp 物理校验、环境与 `DSH_MXC_SESSION_TEMP`、UI/网络、命令序列化、普通 exec bridge 或控制 bridge 包装 |
 | `src/base-container.js` | 通过随包 `wxc-exec --probe` 执行 host/请求 T1 校验；`assertRequestProbe`、`preflightBaseContainerHost`、`probeBaseContainerRequest` |
 | `src/support-status.js` | 过滤 `wxc-exec --probe` 白名单字段并计算插件详情页支持状态 |
 | `src/settings-route.js` | 在可选 `connection` 服务存在时注册 `GET /api/sandbox-mxc/support-status` owner-only 路由；headless/ACP 不注册 |
@@ -84,7 +85,10 @@ npm stage approve <stage-id>
 | `src/wxc-failure.js` | 跟踪/转发 stderr，解析末行 MXC 错误信封并识别 wxc-exec dispatch failure，提供控制模式 stderr tap |
 | `src/subprocess-control.js` | DSH 控制 marker 检测、fd 7 继承 Socket 打开、bridge argv 构造 |
 | `src/control-frames.js` | bridge 帧编解码（`MXC1`/类型/长度）与 raw fallback |
-| `src/control-bridge.js` | MXC 容器内 bridge：启动目标、fd 7/stdio 转发与背压 |
+| `src/control-bridge.js` | MXC 容器内 bridge：启动目标、fd 7/stdio 转发与背压；存在会话 temp 时重设目标 `TEMP`/`TMP`/`TMPDIR` |
+| `src/session-temp.js` | 会话临时目录根校验、session id 哈希、`<root>\<hash>\tmp` 创建/物理校验、workspace 重叠拒绝与环境重写工具 |
+| `src/exec-launcher.js` | 普通模式会话 temp 包装器的路径与 argv 构造 |
+| `src/exec-bridge.js` | MXC 容器内普通模式包装器：读取 `DSH_MXC_SESSION_TEMP`、启动目标、透传 stdio/退出码与启动失败契约 |
 | `src/control-proxy.js` | runner 侧 MXC pipes ↔ 继承 fd 7 代理、解码、排空与关闭 |
 | `src/local-app-data.js` | 每次 `confine()` 读取 Host `LOCALAPPDATA`，并实现 runner 侧用户已知目录兜底（明确忽略 `TEMP`/`TMP`） |
 | `src/paths.js` | Windows 完全限定路径、卷根、覆盖判断、去重、盘符枚举、现有目录 canonical 化 |
@@ -99,7 +103,7 @@ npm stage approve <stage-id>
 | `icon.svg` | 插件图标 |
 | `bin/` | 随包执行器：`bin/wxc-exec.exe`（x64）与 `bin/arm64/wxc-exec.exe`（arm64）；上游 MIT 许可见 `bin/wxc-exec.LICENSE.md` |
 | `samples/` | 本地验证记录样例，不随包发布 |
-| `package.json` | 插件清单：版本、`license`、`engines`、`exports`/`files`、`publishConfig`、`repository`/`homepage`/`bugs`、`scripts`（`test`、`pack:dist`）、`dsh.bundle` / `dsh.client` 声明与开发依赖（无运行时依赖） |
+| `package.json` | 插件清单：版本、`license`、`engines`、`exports`/`files`、`publishConfig`、`repository`/`homepage`/`bugs`、`scripts`（`test`、`pack:dist`）、`dsh.bundle` / `dsh.client` 声明、运行时依赖（仅 `@deepseek-ai/schemastery`）与开发依赖 |
 | `LICENSE` | MIT 许可文本 |
 
 项目文档共八份：根目录的 [README](../README.md)，以及 `docs/` 下的 [安装与使用](INSTALLATION.md)、[架构与运行流程](ARCHITECTURE.md)、[MXC 执行器与接口](MXC-INTEGRATION.md)、[设计决策](DECISIONS.md)、[限制与验证缺口](LIMITATIONS.md)、[测试与验证](TESTING.md)、[开发与发布](DEVELOPMENT.md)。仓库另有 `samples/` 下两篇本地验证记录与 `bin/wxc-exec.LICENSE.md` 上游许可文本，不计入这八份。
@@ -114,7 +118,7 @@ npm stage approve <stage-id>
 ## 当前版本与发布状态
 
 - 插件版本以 `package.json` 为准；发布包名由版本号生成，`dist/` 被 git 忽略，不随仓库分发。
-- `@microsoft/mxc-sdk` 仅在 `devDependencies` 中精确锁定为 `1.3.0`；运行时 npm 依赖为空，运行时不需要 SDK。
+- `@microsoft/mxc-sdk` 仅在 `devDependencies` 中精确锁定为 `1.3.0`；运行时不加载 SDK。运行时 npm 依赖只有配置 schema 工具 `@deepseek-ai/schemastery`（`~3.20.1`）。
 - `peerDependencies` 保留 `@deepseek-ai/dsh-sandbox`，由 DSH 宿主提供；`bin/` 包含 x64 与 arm64 两份执行器及上游许可文本。
 - 验证快照、覆盖率说明与手工验证范围见 [测试与验证](TESTING.md)；其余限制见 [限制与验证缺口](LIMITATIONS.md)。
 
@@ -122,12 +126,13 @@ npm stage approve <stage-id>
 
 已实现并纳入当前代码：
 
-- 直接调用随包 `wxc-exec.exe` 的 one-shot 执行路径（无运行时 SDK/FFI、无运行时 npm 依赖）。
+- 直接调用随包 `wxc-exec.exe` 的 one-shot 执行路径（无运行时 SDK/FFI；运行时 npm 依赖只有 `@deepseek-ai/schemastery`）。
 - x64/arm64 架构选择与不支持架构的启动前失败；两份二进制的固定哈希校验。
 - provider/runner 两层 T1 与 10 项 UI 能力校验；provider 同步 host probe 成功缓存；runner 对实际 one-shot 配置复验。
 - DSH `read-only` / `workspace-write` 策略映射、ambient 读、额外可写根、卷根/UNC/物理路径约束。
 - 模型上下文中的额外可写根提示处理：移除 DSH 描述 Windows 额外可写根限制的固定句，避免提示与进程层实际授权矛盾（见 D10）。
 - `LOCALAPPDATA` Host hint 与已知目录兜底、最小环境启动、PSEC temp/profile 处理。
+- 可选的 `sessionTempRoot` 配置：按 `sessionId` 创建持久临时目录，普通/控制模式包装器重设 target 及其后代的 `TEMP`/`TMP`/`TMPDIR`，并保留 `LOCALAPPDATA` 每轮容器 profile 的语义。
 - DSH fd 7 控制通道的容器内 bridge 与 runner 侧 proxy，以及真实 PTC worker 的中间层自动化。
 - wxc-exec dispatch failure 的退出码/最终 stderr 信封识别与归一化，以及 stderr 超长最终行的回归覆盖。
 - 插件发布包、文档与完整测试（验证快照见 [测试与验证](TESTING.md)）。
@@ -138,7 +143,7 @@ npm stage approve <stage-id>
 - [ ] 真实 DSH PTC `code run` 端到端、DSH 私有 runner 的 Job 超时/取消，以及真实 OS 控制台信号的验收。
 - [ ] 在当前实现上重跑隔离 headless 端到端（离线 mock）与覆盖率，并记录新的验证快照。
 - [ ] 补齐 [限制与验证缺口](LIMITATIONS.md) 第 3 节所列验证矩阵（真实互联网、路径/重解析点、崩溃/启动窗口、日常 Web/Desktop profile）。
-- [ ] 评估 MXC 专属 Config Schema（读取范围、额外只读根、网络、deny 列表、内部 timeout 等）；当前为固定决策实现，见 [设计决策](DECISIONS.md) D6。
+- [ ] 评估其余 MXC 配置项（读取范围、额外只读根、网络、deny 列表、内部 timeout 等）；当前 `Config` 只有 `sessionTempRoot`，其余为固定决策实现，见 [设计决策](DECISIONS.md) D6。
 - [ ] DSH 上游提供 MXC runner 身份后，再评估 `describe()` 的返回值。
 
 ## 依赖升级与重验流程
@@ -151,14 +156,15 @@ npm stage approve <stage-id>
 
 升级 DSH 时逐项重验：
 
-1. `SandboxProvider`/`ConfinedArgv` 接口、`SandboxInvalidRootError`、`classifyRunnerFailure`/`matchesSignature` 与 `describe()`/headless JSON 行为。
+1. `SandboxProvider`/`ConfinedArgv` 接口、`SandboxPolicy.sessionId`、`SandboxInvalidRootError`、`SandboxPreparationError`、`classifyRunnerFailure`/`matchesSignature` 与 `describe()`/headless JSON 行为；`Config` 的 Schemastery 校验与 `apply(ctx, config)` 传参。
 2. `dsh-subprocess-local` 的 fd 7 创建模式（当前为 `"overlapped"`）、`DSH_SUBPROCESS_CONTROL=pipe` marker、PTC worker 启动环境与 argv、`openInheritedControlChannel` 的 fd 编号；若 DSH 改变控制管道实现，调整 bridge/proxy 并重跑 PTC 端到端。
 3. `test/ptc-worker.test.mjs` 的 worker 解析、版本匹配与协议夹具；真实 worker 宣告 `ready` 协议版本 6，wire 形状或消息格式变化应导致夹具失败。
 4. DSH runner failure/denial 分类、`SandboxUnavailableError` 消息格式、`--add-dir`/权限模式行为，以及 `sandbox:policy` 提示文本中描述 Windows 额外可写根限制的固定句是否仍与 `src/prompt.js` 匹配。
 5. DSH 安装内的 peer 版本与 `test/support/dsh-runtime.mjs` 回退解析；如 lockfile 的 dev peer 版本变化，更新相关测试断言。
 6. MXC 只读下 pwsh 的 `LanguageMode`、命名管道/管道 stdio 与 DSH `pwsh` 提示文本的差异（事实见 [LIMITATIONS.md](LIMITATIONS.md) 第 1 节，评估见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) 第 3.7 节）；若引入 `-EncodedCommand`，重验 CLIXML/`-OutputFormat Text`、Windows PowerShell 5.1 回退与长度上限。
+7. DSH 的 `sandbox-policy` 是否继续为会话调用携带 `sessionId`，以及 `cordis.patch.yml` 中 `sandbox-mxc` 行的 `config.sessionTempRoot` 能在热重载后按新配置创建/选择目录；这决定会话级持久 temp 是否仍按预期工作。
 
-升级 Node（尤其是 Windows libuv 子进程管理）时，重验直接终止 runner 后的 `wxc-exec`/MXC Job 清理、stdio 继承、overlapped fd 7 行为与同步子进程限制；升级 Windows 时重验 host probe、UI 能力、卷根级联、PSEC temp/profile 与 Job 清理。
+升级 Node（尤其是 Windows libuv 子进程管理）时，重验直接终止 runner 后的 `wxc-exec`/MXC Job 清理、stdio 继承、普通 `exec-bridge.js` 与 `control-bridge.js` 的环境/退出码透传、overlapped fd 7 行为与同步子进程限制；升级 Windows 时重验 host probe、UI 能力、卷根级联、PSEC temp/profile 与 Job 清理。
 
 ## 参考资料与开发入口
 
@@ -175,6 +181,6 @@ npm stage approve <stage-id>
 - [安装与使用](INSTALLATION.md)：安装、验证、升级与卸载
 - [架构与运行流程](ARCHITECTURE.md)：架构、控制通道与生命周期
 - [MXC 执行器与接口](MXC-INTEGRATION.md)：执行器来源、T1 判定、行为约束与 one-shot 配置
-- [设计决策](DECISIONS.md)：D1–D12 与已知差异
+- [设计决策](DECISIONS.md)：D1–D13 与已知差异
 - [限制与验证缺口](LIMITATIONS.md)：完整限制与验证缺口
 - [测试与验证](TESTING.md)：测试套件与验证记录

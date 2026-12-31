@@ -12,7 +12,7 @@
 | `bin/arm64/wxc-exec.exe` | `arm64` | `@microsoft/mxc-sdk@1.3.0`（上游 `v1.3.0`，提交 `6ed7dd96`） | 7,797,048 字节 | `328cc9bc9513a4091b0c35c630f698dd021804693589179646d6fe8d5730c912` |
 
 - 两个文件的原生 PE 机器类型分别为 `0x8664`（x64）与 `0xaa64`（arm64），上游 MIT 许可文本见 `bin/wxc-exec.LICENSE.md`。
-- `package.json` 不声明任何运行时 npm 依赖；这两个执行器随 npm 包发布。`test/manifest.test.mjs` 固定校验上述 SHA-256，并在已安装开发依赖时与 `node_modules/@microsoft/mxc-sdk/bin/<arch>/wxc-exec.exe` 的 SHA-256 比对。
+- `@microsoft/mxc-sdk` 只作为开发依赖；`package.json` 的运行时依赖只有配置 schema 工具 `@deepseek-ai/schemastery`，不包含 MXC SDK。这两个执行器随 npm 包发布。`test/manifest.test.mjs` 固定校验上述 SHA-256，并在已安装开发依赖时与 `node_modules/@microsoft/mxc-sdk/bin/<arch>/wxc-exec.exe` 的 SHA-256 比对。
 - `src/wxc-exec.js` 按 `process.arch` 选择路径：`x64` → `bin/wxc-exec.exe`，`arm64` → `bin/arm64/wxc-exec.exe`。其他架构（包括微软未提供构建的 32 位 x86 `ia32`）在 probe 或 spawn 前直接抛错，不回退到 x64。
 - 执行器支持多类 backend 与生命周期操作，但本插件只使用其 one-shot `processcontainer` 执行路径。不使用 `services`、PTY、`isolation_session`、`wslc`、`hyperlight`、`--operation` 生命周期命令或审计/learning 模式，也不需要可选 NVX runtime。
 - `wxc-exec` 的 one-shot 配置契约版本为 `1.0.0`（见第 4 节）。probe 使用 `--probe`；带请求的 probe 与正常执行使用 `--config-env`，从 `MXC_CONFIG_BASE64` 环境变量读取 base64 JSON，避免把配置放入进程命令行。
@@ -72,7 +72,7 @@
 ### 3.2 文件系统
 
 - `readonlyPaths` 中的本地盘符根（如 `C:\`、`D:\`）会级联授予后代读取；`readwritePaths` 中的卷根**不**级联授予写入。
-- 除带 `ALL_APPLICATION_PACKAGES` 隐式写 ACE 的宿主目录外，只读模式下写 workspace 或其他未授权位置失败；`workspace-write` 下 workspace 与额外可写根可写，外部写失败。容器自己的 temp/profile 在只读模式下仍可写。
+- 除带 `ALL_APPLICATION_PACKAGES` 隐式写 ACE 的宿主目录外，只读模式下写 workspace 或其他未授权位置失败；`workspace-write` 下 workspace 与额外可写根可写，外部写失败。容器自己的 temp/profile 在只读模式下仍可写；配置 `sessionTempRoot` 后，该会话的持久 temp 目录也会作为 `readwritePaths` 的宿主写授权加入（包括 `read-only` 模式）。
 - UNC/网络路径在 workspace、写根或 cwd 层面被直接拒绝（fail closed）：普通 `\\server\share`、`//server/share`、扩展 `\\?\UNC\...`，大小写不敏感；解析到 UNC 的目录符号链接同样拒绝。
 - 额外写根必须是现存物理目录，路径规范化结果必须与授予的拼写一致；junction/符号链接或 8.3 短路径形式由 DSH 或本插件拒绝。可写根内部再创建指向外部的链接后的写入行为未做专项逃逸验证（见 [LIMITATIONS.md](LIMITATIONS.md)）。
 - 宿主目录上的 `ALL_APPLICATION_PACKAGES` 隐式写 ACE 可绕过显式只读策略：给目录授予该 ACE 后，即使 `readwritePaths: []` 也可写。MXC 的 `deniedPaths` 可以覆盖它，但当前插件固定不配置 deny 列表（one-shot 配置中为 `[]`）；因此 `enforcement: partial` 是真实结论。
@@ -80,8 +80,9 @@
 
 ### 3.3 环境与临时目录
 
-- 每次 MXC 运行由 PSEC 把 `TEMP`、`TMP`、`LOCALAPPDATA` 重定向到每轮容器 profile：`%LOCALAPPDATA%\Packages\sandbox.{GUID}\AC`，temp 在其 `\AC\Temp`。调用方传入的 `TEMP`/`TMP` 不生效；容器 temp/profile 即使 `readwritePaths: []` 仍可写。
-- 正常退出后该 profile 目录被清理；自动化还验证直接终止 runner 后的清理与并发 profile 隔离。每轮 profile 不跨调用保留。
+- 未配置 `sessionTempRoot` 时，每次 MXC 运行由 PSEC 把 `TEMP`、`TMP`、`LOCALAPPDATA` 重定向到每轮容器 profile：`%LOCALAPPDATA%\Packages\sandbox.{GUID}\AC`，temp 在其 `\AC\Temp`。调用方传入的 `TEMP`/`TMP` 不生效；容器 temp/profile 即使 `readwritePaths: []` 仍可写。正常退出后该 profile 目录被清理；自动化还验证直接终止 runner 后的清理与并发 profile 隔离。每轮 profile 不跨调用保留。
+- 配置 `sessionTempRoot` 且调用带 `sessionId` 时，provider 按 `sessionId` 的 SHA-256 前 32 位十六进制创建 `<root>\<hash>\tmp`，runner 把该目录作为 `sessionTempDir` 加入 `filesystem.readwritePaths`，并设置 `process.env` 中的 `DSH_MXC_SESSION_TEMP`。容器内普通模式 `exec-bridge.js` 或控制模式 `control-bridge.js` 读取该变量，在 PSEC 创建首进程之后把 target 及其后代的 `TEMP`/`TMP`/`TMPDIR` 指向会话目录。`TMPDIR` 本身不会被 PSEC 重写；包装器仍显式设置三个变量以统一工具行为。
+- 配置会话 temp 时，`LOCALAPPDATA` 仍由 PSEC 重写为每轮 `Packages\sandbox.{GUID}\AC`；用户 profile/应用缓存不跨调用保留。会话 temp 目录不随容器退出清理，也不随 DSH 会话删除清理。没有 `sessionId` 的调用继续使用临时容器 temp。
 - 环境通过 one-shot 配置的 `process.env` 字符串数组传入；请求层 `inheritDefaultEnvironment` 固定为 `false`，one-shot 省略 `process.inheritDefaultEnv`（wxc-exec 默认 `false`）；runner 构造该数组时丢弃 `undefined`、拒绝非字符串/NUL/空键，并按原键名检测必需变量（`SYSTEMROOT`、`LOCALAPPDATA`，大小写不敏感）。
 - `LOCALAPPDATA` 缺失时，provider 在每次 `confine()` 读取 Host 值并通过 runner payload 的 `hostLocalAppData` 传入；runner 在仍缺失时回退到 `os.homedir()\AppData\Local`（已知的 Windows profile 目录）。显式空/纯空白值拒绝，`TEMP`/`TMP` 不作为来源。
 - DSH PTC `code run` 的 worker 以最小环境启动（`PATH`/`PATHEXT`/`SYSTEMROOT`/`WINDIR`/`TEMP`/`TMP`）；Host hint 机制使该最小环境可以启动真实 MXC 工作负载，同时 PSEC 仍会重写工作负载内的 `LOCALAPPDATA`/`TEMP`/`TMP`。
@@ -95,11 +96,11 @@
 
 ### 3.5 进程、stdio 与退出码
 
-- 每次运行启动一个 `wxc-exec --config-env` 进程；wxc-exec 根据 one-shot 配置创建 MXC 工作负载并等待其退出。普通模式 runner 继承 stdin/stdout，并把 wxc-exec 的 stderr 管道化后逐字转发；控制模式使用三条 stdio pipe。
+- 每次运行启动一个 `wxc-exec --config-env` 进程；wxc-exec 根据 one-shot 配置创建 MXC 工作负载并等待其退出。普通模式无会话 temp 时工作负载是调用方进程，runner 继承 stdin/stdout 并把 wxc-exec 的 stderr 管道化后逐字转发；配置会话 temp 后工作负载是容器内 `exec-bridge.js`，它继承三条标准流并启动真实 target；控制模式使用三条 stdio pipe 与 `control-bridge.js`。
 - wxc-exec 的退出码作为工作负载退出码传回 runner。`spawnWxc().wait()` 返回 `{ exitCode, signal }`；若 wxc-exec 被信号终止（无数字退出码），`exitCode` 取 `1`，`signal` 保留信号名。
 - 负的 Windows 状态码和大 32 位值会原样转发；Windows 父进程最终观察到无符号 32 位形式（例如 `0xC0000142` 观察为 `3221225794`，`-1`/`0xFFFFFFFF` 需要结合 dispatch failure 判定处理）。
 - `wxc-exec` 自身拒绝请求或无法启动工作负载时，用退出码 `1`（请求拒绝）或 `0xFFFFFFFF`（主机/运行时错误）并输出 MXC 错误信封。runner 按 [ARCHITECTURE.md](ARCHITECTURE.md) 5.2.1 识别并归一化为 `mxc-runner: <code>: <message>` + `127`；普通工作负载退出码不因此改写。
-- 工作负载执行文件缺失时，wxc-exec 以 dispatch failure 报告 `backend_error`，原始诊断包含 `CreateProcessW` 等原生文案，随后 runner 追加 `mxc-runner:` 行并按 `127` 退出。
+- 未配置会话 temp 的普通模式下，工作负载执行文件缺失时由 wxc-exec 以 dispatch failure 报告 `backend_error`，原始诊断包含 `CreateProcessW` 等原生文案，随后 runner 追加 `mxc-runner:` 行并按 `127` 退出。配置会话 temp 后，缺失的是 exec bridge 的 target：bridge 写入 `mxc-runner: exec bridge: ...` 并按 `127` 退出，runner 原样转发该退出码与 stderr；target 自身退出 `127` 时没有该前缀，仍按工作负载退出处理。
 - 父 Node 不会自动采用 `wait()` 的退出码；runner 显式设置 `process.exitCode`，并在 `finally` 中释放 `wxc-exec` 子进程句柄。
 
 ### 3.6 生命周期与 Job
@@ -119,7 +120,7 @@
 ### 3.8 控制通道的 MXC 侧事实
 
 - DSH PTC runtime 在 Windows 上通过继承的 fd 7 和 `DSH_SUBPROCESS_CONTROL=pipe` 标记使用控制通道。MXC ProcessContainer 只向工作负载暴露 stdin/stdout/stderr，不把 fd 7 传入容器；在容器内直接 `new Socket({ fd: 7 })` 不可用。
-- 因此 marker 存在时，runner 以 `stdio: "pipes"` 启动工作负载 `control-bridge.js`；bridge 在其内部为真实 target 创建新的 `"overlapped"` fd 7，并通过 MXC stdio 管道中继。普通模式不使用 bridge，仍继承 stdin/stdout 并转发管道 stderr。
+- 因此 marker 存在时，runner 以 `stdio: "pipes"` 启动工作负载 `control-bridge.js`；bridge 在其内部为真实 target 创建新的 `"overlapped"` fd 7，并通过 MXC stdio 管道中继。配置了会话 temp 时，control bridge 还会把 target 的 `TEMP`/`TMP`/`TMPDIR` 指向 `DSH_MXC_SESSION_TEMP`。普通模式不使用控制 bridge；未配置会话 temp 时直接启动调用方 argv，配置后使用 `exec-bridge.js` 包装。
 - 帧格式、背压、raw fallback、关闭顺序与失败分类见 [ARCHITECTURE.md](ARCHITECTURE.md) 第 6 节。
 
 ## 4. one-shot 配置
@@ -158,7 +159,7 @@ runner（`src/runner-request.js` + `src/wxc-config.js`）为每次调用生成�
 - `process.timeout` 由 `request.timeoutMs ?? 0` 转换；DSH 请求不设置 `timeoutMs`，因此当前运行固定为 `0`。配置构造器接受非负整数 `timeoutMs`，但 runner 不发送该字段。
 - `network` 仅保留请求中的 `egress`/`ingress`；当前固定映射 allow-all，并由 host/request probe 校验 `baseContainerSupportsIngressHostLoopbackAllow`。
 - `ui` 来自请求的 `ui.disable` 与 `ui.clipboard`（缺省 `"none"`）、`ui.allowInputInjection`（缺省 `false`，输出为 `injection`）。当前请求只设 `disable: false`。
-- `filesystem.readwritePaths`/`readonlyPaths` 经过请求层校验；`deniedPaths` 固定为空数组。`processContainer.leastPrivilege` 为 `false`，`capabilities` 为空数组。
+- `filesystem.readwritePaths`/`readonlyPaths` 经过请求层校验；`deniedPaths` 固定为空数组。存在会话 temp 时，runner 把 `sessionTempDir` 追加到 `filesystem.readwritePaths`（即使 DSH 策略为 `read-only`）；`process.env` 同时包含 `DSH_MXC_SESSION_TEMP=<会话目录>`，`process.commandLine` 为 `exec-bridge.js`（普通模式）或 `control-bridge.js`（控制模式）包装后的命令。`processContainer.leastPrivilege` 为 `false`，`capabilities` 为空数组。
 - `wxc-exec` 调用使用 `--config-env`，配置经 `MXC_CONFIG_BASE64` 传入；runner 不把配置或执行命令放在 `wxc-exec` 的 argv 中，也不使用 `--` 覆盖 `process.commandLine`。
 - 请求 probe 使用同一份 JSON、同一环境变量与 `--probe --config-env`；因此 probe 校验的就是随后实际执行的配置。
 
@@ -166,10 +167,10 @@ runner（`src/runner-request.js` + `src/wxc-config.js`）为每次调用生成�
 
 升级 `@microsoft/mxc-sdk` 或替换随包执行器时，按以下顺序处理：
 
-1. 将 `package.json`/`package-lock.json` 的 `@microsoft/mxc-sdk` 精确锁定到目标版本，并确认 `devDependencies` 没有变成运行时依赖；`package.json` 的 `dependencies` 应保持不存在。
+1. 将 `package.json`/`package-lock.json` 的 `@microsoft/mxc-sdk` 精确锁定到目标版本，并确认它仍在 `devDependencies` 中；`package.json` 的 `dependencies` 应只保留 `@deepseek-ai/schemastery`。
 2. 从同一版本的 SDK 包复制 `bin/x64/wxc-exec.exe` 与 `bin/arm64/wxc-exec.exe` 到 `bin/` 与 `bin/arm64/`；用 PE 头核对 x64 `0x8664`、arm64 `0xaa64`，更新 `test/manifest.test.mjs` 中两份 SHA-256 常量，并同步更新本文件第 1 节表格中的大小与 SHA-256（manifest 测试不会检查文档表）。
 3. 查看新执行器的 `--help` 与 `--probe` 输出，确认 one-shot 契约版本、`--config-env`、`--probe` 退出码、T1 字段、UI 能力字段和错误信封格式仍与 `src/wxc-config.js`、`src/base-container.js`、`src/wxc-failure.js` 一致。若 one-shot schema 变化，同步更新 `buildWxcConfig()` 及测试；不要依赖 SDK 运行时适配。同时对照上游 `os-version-support.md` 的 Windows build 门槛，变化时更新 [INSTALLATION.md](INSTALLATION.md) 的环境要求表。
-4. 在 MXC 沙箱外重跑完整测试，重点复核：host/请求 T1 判定、10 项 UI 能力、`readonlyPaths` 卷根级联读与 `readwritePaths` 不级联、UNC/设备路径拒绝、PSEC 对 `TEMP`/`TMP`/`LOCALAPPDATA` 的重写与清理、loopback 网络、退出码与 dispatch failure 信封、正常退出和直接终止后的 Job/profile 清理、控制通道模式，以及 MXC 只读下的 pwsh 语义与 DSH 提示差异（见 [DEVELOPMENT.md](DEVELOPMENT.md) 的 DSH 升级重验清单）。
+4. 在 MXC 沙箱外重跑完整测试，重点复核：host/请求 T1 判定、10 项 UI 能力、`readonlyPaths` 卷根级联读与 `readwritePaths` 不级联、UNC/设备路径拒绝、PSEC 对 `TEMP`/`TMP`/`LOCALAPPDATA` 的重写与清理、配置 `sessionTempRoot` 时普通/控制模式包装器对 `TEMP`/`TMP`/`TMPDIR` 的重设与数据保留、loopback 网络、退出码与 dispatch failure 信封、正常退出和直接终止后的 Job/profile 清理、控制通道模式，以及 MXC 只读下的 pwsh 语义与 DSH 提示差异（见 [DEVELOPMENT.md](DEVELOPMENT.md) 的 DSH 升级重验清单）。
 5. 在可用的 arm64 Windows 设备上重复 host probe、完整测试、控制通道与清理验证；当前没有 arm64 实机验证记录。
 6. 若同时升级 DSH 或 Node，额外检查 `dsh-subprocess-local` 的 fd 7 创建模式、PTC worker 协议版本与夹具、`describe()`/runner failure 分类。升级后重新运行覆盖率或记录新的验证快照，不沿用旧环境数字。
 

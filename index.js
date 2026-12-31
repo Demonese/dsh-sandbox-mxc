@@ -6,5 +6,5 @@
  * still-bound previous provider to release the service during live profile
  * recomposition.
  */
-export { apply } from './src/plugin.js'
+export { apply, Config } from './src/plugin.js'
 export { MxcSandboxProvider } from './src/provider.js'

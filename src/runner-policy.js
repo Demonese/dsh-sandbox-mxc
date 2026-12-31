@@ -34,7 +34,7 @@ const BASE64URL = /^[A-Za-z0-9_-]+$/u
  * Validate and detach a runner policy payload.
  *
  * @param {unknown} payload - parsed JSON policy payload.
- * @returns {{ version: number, mode: 'read-only' | 'workspace-write', workspaceRoot: string, readwritePaths: string[], readonlyPaths: string[], hostLocalAppData?: string }} normalized copy.
+ * @returns {{ version: number, mode: 'read-only' | 'workspace-write', workspaceRoot: string, readwritePaths: string[], readonlyPaths: string[], hostLocalAppData?: string, sessionTempDir?: string }} normalized copy.
  * @throws {Error} when the payload shape or mapping is invalid.
  */
 export function validateRunnerPolicy(payload) {
@@ -70,6 +70,21 @@ export function validateRunnerPolicy(payload) {
       throw new Error('runner policy hostLocalAppData must be a directory below a volume root')
     }
   }
+  if (payload.sessionTempDir !== undefined) {
+    if (!isAbsoluteWindowsPath(payload.sessionTempDir)) {
+      throw new Error(
+        'runner policy sessionTempDir must be an absolute Windows path without NUL bytes or device namespaces',
+      )
+    }
+    if (isUncWindowsPath(payload.sessionTempDir)) {
+      throw new Error(
+        'runner policy sessionTempDir must be a local drive path; UNC and network paths are not supported',
+      )
+    }
+    if (isWindowsVolumeRoot(payload.sessionTempDir)) {
+      throw new Error('runner policy sessionTempDir must be a directory below a volume root')
+    }
+  }
 
   const readwritePaths = validatePathArray('readwritePaths', payload.readwritePaths)
   const readonlyPaths = validatePathArray('readonlyPaths', payload.readonlyPaths)
@@ -103,6 +118,9 @@ export function validateRunnerPolicy(payload) {
   }
   if (payload.hostLocalAppData !== undefined) {
     normalized.hostLocalAppData = payload.hostLocalAppData
+  }
+  if (payload.sessionTempDir !== undefined) {
+    normalized.sessionTempDir = payload.sessionTempDir
   }
   return normalized
 }

@@ -1,16 +1,17 @@
 # 限制与验证缺口
 
-本文列出安全与语义限制、与 DSH 及内置 Windows backend 的已知差异，以及尚未覆盖的验证场景。测试命令、自动化覆盖、结果与覆盖率说明见 [TESTING.md](TESTING.md)；D1–D12 决策及取舍理由见 [DECISIONS.md](DECISIONS.md)；实现与请求细节见 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [MXC-INTEGRATION.md](MXC-INTEGRATION.md)。
+本文列出安全与语义限制、与 DSH 及内置 Windows backend 的已知差异，以及尚未覆盖的验证场景。测试命令、自动化覆盖、结果与覆盖率说明见 [TESTING.md](TESTING.md)；D1–D13 决策及取舍理由见 [DECISIONS.md](DECISIONS.md)；实现与请求细节见 [ARCHITECTURE.md](ARCHITECTURE.md) 和 [MXC-INTEGRATION.md](MXC-INTEGRATION.md)。
 
 ## 1. 安全与语义限制
 
 - **ambient 读不是读隔离**：只读模式仍可读取当前用户可读的本地卷内容（现有盘符根，以及未被覆盖的 workspace/cwd）；本插件不提供最小读集合或额外只读根配置。该语义与内置 Windows backend 一致，但比 MXC 推荐的最小授权更宽；这是经确认的取舍（[DECISIONS.md](DECISIONS.md) D1）。
-- **`enforcement: partial` 是真实结论**：只读模式下容器 temp/profile 仍可写；宿主目录上的 `ALL_APPLICATION_PACKAGES` 隐式写 ACE 也可能使本应只读的位置可写；当前插件固定不配置 deny 列表（one-shot 配置中 `deniedPaths: []`）。因此不满足“宿主绝对零写”，不要把它当作完整写隔离（见 D3）。
-- **无插件 Config Schema**：读取范围、额外只读根、网络、deny 列表、内部 timeout、是否遵守额外可写根均不可配置；`additionalWritableRoots` 的进程层支持固定开启。需要最小权限、网络拒绝、deny 列表或额外只读根时，需要重新设计配置与测试（见 D6）。
+- **`enforcement: partial` 是真实结论**：只读模式下容器 temp/profile 仍可写；配置 `sessionTempRoot` 后，会话临时目录在只读模式下也会作为宿主持久写根；宿主目录上的 `ALL_APPLICATION_PACKAGES` 隐式写 ACE 也可能使本应只读的位置可写；当前插件固定不配置 deny 列表（one-shot 配置中 `deniedPaths: []`）。因此不满足“宿主绝对零写”，不要把它当作完整写隔离（见 D3、D13）。
+- **插件配置范围有限**：`Config` 只提供 `sessionTempRoot`（默认关闭）；读取范围、额外只读根、网络、deny 列表、内部 timeout、是否遵守额外可写根均固定，不能通过配置改变；`additionalWritableRoots` 的进程层支持固定开启。需要最小权限、网络拒绝、deny 列表或额外只读根时仍需要重新设计配置与测试（见 D6、D13）。
 - **额外可写根的路径约束**：额外根必须是物理目录路径；DSH 会拒绝 8.3 短路径或符号链接形式的额外根，runner 也会拒绝物理路径不一致的写根。UNC 路径（workspace、写根、cwd，含扩展 UNC 与解析到 UNC 的目录符号链接）被 fail closed 拒绝；映射网络驱动器、Volume GUID、长路径与 8.3 路径的完整矩阵仍未验证（见第 3 节）。额外可写根的模型提示文本对齐见第 2 节。
 - **pwsh 语义与 DSH 提示不一致**：MXC 只读实测 `LanguageMode` 为 `FullLanguage`（`[math]::Sqrt(4)` 成功），Node 命名管道服务器与 `spawnSync` 管道 stdio 均可用；DSH `pwsh` 工具描述称只读为 `ConstrainedLanguage`、两种受限模式都禁止命名管道/管道 stdio。不要依赖该提示作为 MXC 下的安全边界；文件与网络约束仍由 MXC 强制。该观察为 MXC `1.3.0` 环境下的手工核对，不计入 2026-12-28 测试快照，见 [TESTING.md](TESTING.md) 第 4 节。
 - **未采用 `pwsh -EncodedCommand` 专用路径**：该方案需要额外 `-OutputFormat Text` 才能避免 pwsh 7 的 stderr CLIXML，Windows PowerShell 5.1 上仍会输出 CLIXML；UTF-16LE base64 约 2.67 倍膨胀会显著压低脚本长度上限，而且只覆盖 pwsh 7；其他 argv 仍需要通用序列化器。当前保留通用 Windows 命令行序列化。
-- **每轮容器 temp 不跨调用保留**：依赖固定 `%LOCALAPPDATA%` 或跨命令共享 temp 的工具需要单独验证（重定向语义见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) 3.3，差异对比见第 2 节）。
+- **临时目录语义取决于配置**：默认每轮容器 temp 不跨调用保留；`LOCALAPPDATA` 始终是每轮容器 profile。配置 `sessionTempRoot` 后，仅带 `sessionId` 的调用获得持久目录 `<root>\<hash>\tmp`；同一会话的所有调用共享该目录、不按调用隔离，数据不会自动清理（包括 DSH 会话删除时），没有 `sessionId` 的调用继续使用临时容器 temp。依赖固定 `%LOCALAPPDATA%` 或跨命令共享用户 profile 的工具仍不可靠（重定向语义见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) 3.3，差异对比见第 2 节）。
+- **持久临时目录没有配额、清理或回收策略**：`sessionTempRoot` 下的数据由用户管理，磁盘占用可能持续增长；哈希只避免把原始 session id 放入路径，并不提供额外访问控制，同一宿主用户仍可读取这些目录。配置后普通模式会额外启动一个容器内 Node 包装进程，控制模式原本已有 bridge；该包装不改变 target 自身退出码，但 target 启动失败时的诊断由 `exec-bridge` 给出。不要依赖这些目录作为长期存储或跨用户隔离。
 - **网络固定 allow-all**：`egress.default: allow`、`ingress.default: allow`、`hostLoopback: allow`，没有 egress 过滤能力；容器内访问宿主 loopback 已有自动化覆盖，真实互联网访问未验证（见第 3 节）。
 - **`describe()` 解析为 `undefined`**：DSH 的 `SandboxRunner` 联合类型没有 MXC 身份；headless JSON 不呈现 `describe()`/`enforcement`；拒绝结果中的 `[sandbox: file access denied under <mode> mode]` 仍能正确生成。
 - **错误文本**：runner 诊断折叠为单行、上限 512 字符（保留 code/message、折叠空白并截断），不输出结构化 details；wxc-exec 的原始诊断可能包含路径与原生文案。`cmd.exe` 在中文系统上的本地化/编码拒绝文本可能无法匹配英文 denial 签名（与内置 Windows backend 的方言限制类似）。
@@ -27,14 +28,14 @@
 
 ## 2. 与 DSH / 内置 Windows backend 的已知差异
 
-下表从限制与影响角度列出差异；决策理由与 D1–D12 见 [DECISIONS.md](DECISIONS.md)，本文件不复制决策表。
+下表从限制与影响角度列出差异；决策理由与 D1–D13 见 [DECISIONS.md](DECISIONS.md)，本文件不复制决策表。
 
 | 项目 | DSH 内置 Windows backend（`windows-acl`） | 本插件（MXC BaseContainer T1） |
 | --- | --- | --- |
 | 额外可写根 | 进程沙箱不授予 `additionalWritableRoots`；DSH 上游提示文本称这些授权只对文件工具生效 | `workspace-write` 下通过 `readwritePaths` 在进程层授予 workspace 与额外可写根；`read-only` 忽略额外根；插件从模型上下文中移除 DSH 描述 Windows 额外可写根限制的固定句，避免提示与进程层实际授权矛盾（macOS/Linux 的 DSH 原生文本仍包含该句；上下文归属名在该场景为 `sandbox:policy:mxc`；固定句依赖 DSH 文案，升级需重验） |
-| temp | 每会话私有 temp 目录并通过 ACL 授权 | 每轮容器 profile 重写 `TEMP`/`TMP`/`LOCALAPPDATA`，跨调用不保留；只读下容器 temp 仍可写 |
+| temp | 每会话私有 temp 目录并通过 ACL 授权 | 默认每轮容器 profile 重写 `TEMP`/`TMP`/`LOCALAPPDATA`，跨调用不保留；只读下容器 temp 仍可写。配置 `sessionTempRoot` 后，同一会话使用持久目录（只读下也授予宿主写），但 `LOCALAPPDATA` 仍每轮重写、无会话调用仍临时 |
 | `enforcement` | `windows-acl` 报告 `partial` | 固定报告 `partial`；具体缺口为容器 temp 与 `ALL_APPLICATION_PACKAGES` 隐式写 ACE |
-| 额外只读根 / deny / 网络配置 | DSH 策略不提供这些配置；内置 Windows backend 不限制网络 | 无插件 Config Schema：读取范围、额外只读根、deny、网络、内部 timeout 均固定；网络固定 allow-all |
+| 额外只读根 / deny / 网络配置 | DSH 策略不提供这些配置；内置 Windows backend 不限制网络 | 插件 `Config` 只有 `sessionTempRoot`：读取范围、额外只读根、deny、网络、内部 timeout 均固定；网络固定 allow-all |
 | 可写性探测（`AccessCheck`、`Files.isWritable`） | workspace 通过写 SID 的 ACE 与 Low 标签把授权落到 DACL 与标签层（该后端下的探测结果未实测） | 授权只在容器层：DACL 无容器身份 ACE，探测判为不可写而真实写入成功；已知影响 JDK zipfs（见第 1 节） |
 
 ## 3. 验证缺口
@@ -47,6 +48,7 @@
 - **日常 Web/Desktop profile 的插件展示与升级流程**：插件详情/UI 呈现、后续升级流程及日常使用体验尚未专项验收。
 - **路径与文件系统矩阵**：映射网络驱动器（若以盘符形式出现，会被当作本地盘符处理）、`\\?\Volume{GUID}`、`\\?` 扩展本地路径、长路径、8.3 短路径、非 `C:`/`D:` 盘符等未完整验证。UNC（普通/扩展/大小写、解析到 UNC 的目录符号链接）已 fail closed 并有自动化覆盖；额外根自身为 junction 时被 DSH 拒绝已覆盖；可写根内部创建符号链接/junction 指向外部的重解析点逃逸未做专项验证。
 - **并发与压力**：测试覆盖三并发 profile 隔离；超过 3 个并发或高负载场景未系统验证。
+- **会话级持久临时目录**：自动化覆盖目录生成/隔离、provider 策略附加、runner 物理与重叠校验、普通/控制模式目标环境、后代继承、数据保留以及退出码/stdin；未覆盖真实 DSH 配置加载、长会话并发写入、`sessionTempRoot` 的磁盘配额与清理策略，以及目录被其他宿主进程并发修改的场景。
 - **崩溃与启动窗口强杀**：强杀会跳过 `wxc-exec`/MXC 的优雅 teardown；受测的直接终止路径无残留，但不构成崩溃清理的完整保证。DSH 创建→Assign 窗口与 MXC 启动窗口强杀未覆盖。
 - **MXC / DSH / Node 升级回归**：2026-12-28 的验证使用 `@microsoft/mxc-sdk@1.3.0` 的随包执行器、DSH `0.3.0-rc.5` 与 `0.4.0-rc.1`、Node `v26.15.0` 与 Windows 11 26H2 的环境快照；后续升级仍需重验 host/request probe、T1/UI 能力、卷根级联、容器 temp、Job 清理、dispatch failure 分类、控制通道与全套测试。重验清单见 [DEVELOPMENT.md](DEVELOPMENT.md)，执行器升级步骤见 [MXC-INTEGRATION.md](MXC-INTEGRATION.md) 第 5 节。
 - **覆盖率**：2026-12-28 的两组 156 项测试快照均尚未包含覆盖率运行；覆盖率命令见 [TESTING.md](TESTING.md)，不沿用其他测试集的历史百分比。
@@ -58,6 +60,6 @@
 - [README](../README.md)：项目概览与入口
 - [ARCHITECTURE.md](ARCHITECTURE.md)：架构、策略映射、控制通道、生命周期与失败分类
 - [MXC-INTEGRATION.md](MXC-INTEGRATION.md)：MXC 执行器、T1 校验、行为约束与 one-shot 配置
-- [DECISIONS.md](DECISIONS.md)：D1–D12 决策与已知差异
+- [DECISIONS.md](DECISIONS.md)：D1–D13 决策与已知差异
 - [TESTING.md](TESTING.md)：测试命令、覆盖范围与验证记录
 - [DEVELOPMENT.md](DEVELOPMENT.md)：开发命令、打包与升级重验流程

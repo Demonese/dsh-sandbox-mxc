@@ -414,6 +414,74 @@ test('runs a control-mode PTC-minimal environment using the provider Host LOCALA
   }
 })
 
+const TARGET_SESSION_TEMP = String.raw`
+import { Socket } from 'node:net';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const control = new Socket({ fd: 7, readable: true, writable: true, allowHalfOpen: true });
+control.on('data', chunk => {
+  if (chunk.toString('utf8').includes('quit')) {
+    control.end();
+    setTimeout(() => process.exit(0), 100);
+  }
+});
+control.on('error', () => process.exit(2));
+
+const file = path.join(process.env.TEMP, 'control-session-temp.txt');
+fs.writeFileSync(file, 'control-session-temp-data');
+control.write('env:' + JSON.stringify({
+  temp: process.env.TEMP,
+  tmp: process.env.TMP,
+  tmpdir: process.env.TMPDIR,
+  localAppData: process.env.LOCALAPPDATA,
+  marker: process.env.DSH_MXC_SESSION_TEMP,
+  file,
+}) + '\n');
+setTimeout(() => process.exit(4), 15000);
+`
+
+test('uses a configured per-session temp directory for control-mode targets', {
+  skip: windowsSkip || wxcSkip,
+}, async t => {
+  const root = tempRoot(t)
+  const workspace = join(root, 'workspace')
+  const sessionTemp = join(root, 'session-temp')
+  mkdirSync(workspace)
+  mkdirSync(sessionTemp)
+  const target = join(root, 'target.mjs')
+  writeFileSync(target, TARGET_SESSION_TEMP)
+  const session = startControlSession({
+    policy: { ...policyFor('read-only', workspace), sessionTempDir: sessionTemp },
+    argv: [process.execPath, target],
+    cwd: workspace,
+  })
+  try {
+    const line = await session.nextLine('environment report')
+    assert.match(line, /^env:/u)
+    const out = JSON.parse(line.slice(4))
+    assert.equal(out.temp, sessionTemp)
+    assert.equal(out.tmp, sessionTemp)
+    assert.equal(out.tmpdir, sessionTemp)
+    assert.equal(out.marker, sessionTemp)
+    assert.match(out.localAppData, /Packages\\sandbox\./iu)
+    assert.equal(out.file, join(sessionTemp, 'control-session-temp.txt'))
+    assert.equal(readFileSync(out.file, 'utf8'), 'control-session-temp-data')
+
+    await session.writeControl('quit\n')
+    const exit = await session.exit
+    assert.equal(exit.code, 0)
+    assert.equal(exit.signal, null)
+    assert.deepEqual(session.controlErrors, [])
+    assert.equal(existsSync(out.file), true, 'control-mode temp data must remain after exit')
+    assert.equal(existsSync(sessionTemp), true)
+  } catch (error) {
+    throw new Error(`${error.message}${session.diagnostic()}`)
+  } finally {
+    await session.cleanup()
+  }
+})
+
 const TARGET_WITH_LARGE_OUTPUT = String.raw`
 import { Socket } from 'node:net';
 

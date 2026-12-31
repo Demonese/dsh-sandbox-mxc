@@ -592,6 +592,160 @@ console.log(JSON.stringify(out));
   assert.match(out.__LOCALAPPDATA, /Packages\\sandbox\./iu)
 })
 
+test('uses and retains a configured per-session temp directory in normal mode', {
+  skip: windowsSkip || wxcSkip,
+}, async t => {
+  const root = tempRoot(t)
+  const workspace = join(root, 'workspace')
+  const sessionTemp = join(root, 'session-temp')
+  mkdirSync(workspace)
+  mkdirSync(sessionTemp)
+  const deniedFile = join(workspace, 'still-read-only.txt')
+
+  const probe = `
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const out = {
+  temp: process.env.TEMP,
+  tmp: process.env.TMP,
+  tmpdir: process.env.TMPDIR,
+  localAppData: process.env.LOCALAPPDATA,
+  marker: process.env.DSH_MXC_SESSION_TEMP,
+  custom: process.env.DSH_MXC_KEEP,
+};
+const tempFile = path.join(out.temp, 'normal-probe.txt');
+fs.writeFileSync(tempFile, 'normal-temp-data');
+out.tempFile = tempFile;
+try {
+  fs.writeFileSync(process.argv[1], 'read-only-violation');
+  out.workspaceWrite = 'allowed';
+} catch (error) {
+  out.workspaceWrite = error.code || error.message;
+}
+const childScript = "const fs=require('node:fs'); const path=require('node:path'); const file=path.join(process.env.TEMP,'child-probe.txt'); fs.writeFileSync(file,'child-data'); console.log(JSON.stringify({temp:process.env.TEMP,tmp:process.env.TMP,tmpdir:process.env.TMPDIR,file}));";
+const child = spawnSync(process.execPath, ['-e', childScript], { encoding: 'utf8', env: process.env, windowsHide: true });
+out.childStatus = child.status;
+out.child = child.stdout.trim();
+console.log(JSON.stringify(out));
+`
+  const policy = { ...policyFor('read-only', workspace), sessionTempDir: sessionTemp }
+  const argv = [process.execPath, '-e', probe, deniedFile]
+  const environment = { ...process.env, DSH_MXC_KEEP: 'keep-me' }
+
+  const first = await runRunner({ policy, argv, cwd: workspace, env: environment })
+  assert.equal(first.code, 0, `stdout:\n${first.stdout}\nstderr:\n${first.stderr}`)
+  const out = JSON.parse(first.stdout.trim())
+  assert.equal(out.temp, sessionTemp)
+  assert.equal(out.tmp, sessionTemp)
+  assert.equal(out.tmpdir, sessionTemp)
+  assert.equal(out.marker, sessionTemp)
+  assert.equal(out.custom, 'keep-me')
+  assert.match(out.localAppData, /Packages\\sandbox\./iu)
+  assert.notEqual(out.workspaceWrite, 'allowed')
+  assert.equal(existsSync(deniedFile), false)
+  assert.equal(out.tempFile, join(sessionTemp, 'normal-probe.txt'))
+  assert.equal(readFileSync(out.tempFile, 'utf8'), 'normal-temp-data')
+
+  const child = JSON.parse(out.child)
+  assert.equal(out.childStatus, 0)
+  assert.equal(child.temp, sessionTemp)
+  assert.equal(child.tmp, sessionTemp)
+  assert.equal(child.tmpdir, sessionTemp)
+  assert.equal(child.file, join(sessionTemp, 'child-probe.txt'))
+  assert.equal(readFileSync(child.file, 'utf8'), 'child-data')
+
+  const second = await runRunner({ policy, argv, cwd: workspace, env: environment })
+  assert.equal(second.code, 0, `stdout:\n${second.stdout}\nstderr:\n${second.stderr}`)
+  assert.equal(JSON.parse(second.stdout.trim()).temp, sessionTemp)
+  assert.equal(readFileSync(out.tempFile, 'utf8'), 'normal-temp-data')
+  assert.equal(readFileSync(child.file, 'utf8'), 'child-data')
+  assert.equal(existsSync(sessionTemp), true, 'persistent session temp directory must remain after exit')
+})
+
+test('preserves exit codes and startup-failure classification through the session-temp wrapper', {
+  skip: windowsSkip || wxcSkip,
+}, async t => {
+  const root = tempRoot(t)
+  const workspace = join(root, 'workspace')
+  const sessionTemp = join(root, 'session-temp')
+  mkdirSync(workspace)
+  mkdirSync(sessionTemp)
+  const policy = { ...policyFor('read-only', workspace), sessionTempDir: sessionTemp }
+
+  for (const exitCode of [0, 7, 127]) {
+    const result = await runRunner({
+      policy,
+      argv: [process.execPath, '-e', `process.exit(${exitCode})`],
+      cwd: workspace,
+    })
+    assert.equal(result.code, exitCode, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`)
+    assert.equal(result.stderr, '')
+  }
+
+  for (const exitCode of [0xC0000142, -1, 0x100000007]) {
+    const direct = spawnSync(process.execPath, ['-e', `process.exit(${exitCode})`], {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 30000,
+    })
+    const result = await runRunner({
+      policy,
+      argv: [process.execPath, '-e', `process.exit(${exitCode})`],
+      cwd: workspace,
+    })
+    assert.equal(direct.error, undefined)
+    assert.notEqual(direct.status, null)
+    assert.equal(
+      result.code,
+      direct.status,
+      `wrapped runner and direct child must agree for ${exitCode}\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
+    )
+    if (exitCode === 0xC0000142) {
+      assert.match(result.stderr, /STATUS_DLL_INIT_FAILED \(0xC0000142\)/u)
+      assert.equal(result.stderr.includes('mxc-runner:'), false)
+    } else {
+      assert.equal(stderrForAssertions(result.stderr), '')
+    }
+  }
+
+  const missing = await runRunner({
+    policy,
+    argv: [join(root, 'missing-target.exe')],
+    cwd: workspace,
+  })
+  assert.equal(missing.code, 127, `stdout:\n${missing.stdout}\nstderr:\n${missing.stderr}`)
+  assert.match(missing.stderr, /^mxc-runner: exec bridge: /mu)
+})
+
+test('forwards stdin through the normal-mode session-temp wrapper', {
+  skip: windowsSkip || wxcSkip,
+}, t => {
+  const root = tempRoot(t)
+  const workspace = join(root, 'workspace')
+  const sessionTemp = join(root, 'session-temp')
+  mkdirSync(workspace)
+  mkdirSync(sessionTemp)
+  const policy = { ...policyFor('read-only', workspace), sessionTempDir: sessionTemp }
+  const target = "let data=''; process.stdin.setEncoding('utf8'); process.stdin.on('data', chunk => { data += chunk; }); process.stdin.on('end', () => { process.stdout.write('stdin:' + data); });"
+  const result = spawnSync(
+    process.execPath,
+    [runner, '--policy', encodeRunnerPolicy(policy), '--', process.execPath, '-e', target],
+    {
+      cwd: workspace,
+      env: process.env,
+      input: 'stdin-data-through-wrapper',
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 30000,
+    },
+  )
+  assert.equal(result.error, undefined)
+  assert.equal(result.status, 0, `stdout:\n${result.stdout}\nstderr:\n${result.stderr}`)
+  assert.equal(result.stdout, 'stdin:stdin-data-through-wrapper')
+  assert.equal(result.stderr, '')
+})
+
 test('starts a Node workload from the PTC-minimal environment using the provider Host LOCALAPPDATA', {
   skip: windowsSkip || wxcSkip,
 }, async t => {
